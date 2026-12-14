@@ -1,0 +1,64 @@
+/* Sleek custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(12, 18, 32, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(51, 65, 85, 0.75);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.9);
+}
+
+.bg-grid-pattern {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.snap-x-mandatory {
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+.snap-column {
+  scroll-snap-align: center;
+}
+
+.column-drag-over {
+  box-shadow: inset 0 0 0 2px rgba(34, 197, 94, 0.65);
+  background-color: rgba(22, 163, 74, 0.08) !important;
+}
+
+.ticket-dragging {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes slideInToast {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-enter {
+  animation: slideInToast 0.22s ease-out forwards;
+}
+
+/* Sign-in / setup card sits under the header */
+#gate-screen {
+  background:
+    radial-gradient(ellipse at top, rgba(34, 197, 94, 0.08), transparent 55%),
+    transparent;
+}
+
+/* Wins over Tailwind display utilities when a role should hide a control. */
+.force-hidden { display: none !important; }
