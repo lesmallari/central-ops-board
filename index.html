@@ -1,10 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-slate-900 text-slate-100">
+<html lang="en" class="dark h-full">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>BizOps Central Ops Board</title>
-  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BizOps Central Ops Board — MCPS</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -12,14 +17,23 @@
       darkMode: 'class',
       theme: {
         extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
           colors: {
+            surface: {
+              950: '#070b14',
+              900: '#0c1220',
+              850: '#11192b',
+              800: '#162036',
+              700: '#1e2b47',
+            },
             brand: {
-              50: '#f0fdf4',
-              100: '#dcfce7',
+              400: '#4ade80',
               500: '#22c55e',
               600: '#16a34a',
               700: '#15803d',
-              900: '#14532d',
             }
           }
         }
@@ -27,178 +41,313 @@
     }
   </script>
 
-  <!-- FontAwesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-  <!-- Firebase Compat SDKs for seamless single-file execution -->
-  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+  <!-- FontAwesome 6 Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <style>
-    /* Custom scrollbar for mobile touch & webkit */
+    /* Sleek custom scrollbars */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
     ::-webkit-scrollbar-track {
-      background: rgba(15, 23, 42, 0.6);
+      background: rgba(12, 18, 32, 0.5);
     }
     ::-webkit-scrollbar-thumb {
-      background: rgba(51, 65, 85, 0.8);
-      border-radius: 4px;
+      background: rgba(51, 65, 85, 0.75);
+      border-radius: 9999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: rgba(71, 85, 105, 1);
+      background: rgba(100, 116, 139, 0.9);
     }
-    /* Touch snap scrolling for columns on mobile */
+
+    /* Subtle dot-grid canvas texture */
+    .bg-grid-pattern {
+      background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Smooth touch snap scrolling on mobile */
     .snap-x-mandatory {
       scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
     }
     .snap-column {
-      scroll-snap-align: start;
+      scroll-snap-align: center;
+    }
+
+    /* Drag-and-drop visual cue */
+    .column-drag-over {
+      box-shadow: inset 0 0 0 2px rgba(34, 197, 94, 0.65);
+      background-color: rgba(22, 163, 74, 0.08) !important;
+    }
+
+    .ticket-dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+
+    /* Hide scrollbar utility for horizontal pill strips */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Toast animation */
+    @keyframes slideInToast {
+      from { opacity: 0; transform: translateY(12px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-enter {
+      animation: slideInToast 0.22s ease-out forwards;
     }
   </style>
 </head>
-<body class="h-full flex flex-col font-sans antialiased overflow-x-hidden selection:bg-brand-500 selection:text-white">
+<body class="h-full bg-surface-950 text-slate-100 font-sans antialiased flex flex-col overflow-x-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
 
-  <!-- APP HEADER -->
-  <header class="bg-slate-800 border-b border-slate-700 sticky top-0 z-30 shadow-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-16">
-        
-        <!-- Logo & Title -->
-        <div class="flex items-center gap-3 sm:gap-4">
-          
-          <!-- MCPS Logo Display (Image with SVG Vector Fallback) -->
-          <div class="flex items-center">
-            <img src="mcps-logo.png" alt="Milkyway Control & Power Services Corp." 
-                 class="h-8 sm:h-10 w-auto object-contain max-w-[160px] sm:max-w-[220px]"
-                 onerror="this.style.display='none'; document.getElementById('mcps-svg-fallback').classList.remove('hidden');">
-            
-            <!-- Crisp Vector Logo Fallback if image file is not present in root directory -->
+  <!-- ===================================================================== -->
+  <!-- TOP NAVIGATION HEADER                                                 -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-surface-900/85 backdrop-blur-xl border-b border-slate-800/90 shadow-lg">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-6">
+      <div class="flex items-center justify-between h-16 gap-2">
+
+        <!-- Left: Brand Logo & Live Status Pill -->
+        <div class="flex items-center gap-3 min-w-0">
+          <!-- MCPS Logo (Loads mcps-logo.png if present in GitHub repo, otherwise renders crisp vector wordmark) -->
+          <div class="flex items-center shrink-0">
+            <img id="mcps-img-logo" src="mcps-logo.png" alt="Milkyway Control & Power Services Corp."
+                 class="h-8 sm:h-9 w-auto object-contain max-w-[140px] sm:max-w-[210px] rounded"
+                 onerror="this.classList.add('hidden'); document.getElementById('mcps-svg-fallback').classList.remove('hidden');">
+
             <div id="mcps-svg-fallback" class="hidden flex items-center gap-2.5">
-              <svg class="w-8 h-8 sm:w-10 sm:h-10 shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg class="w-8 h-8 sm:w-9 sm:h-9 shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="MCPS Emblem">
                 <defs>
-                  <linearGradient id="redSwirl" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <linearGradient id="mcpsRed" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="#ef4444" />
-                    <stop offset="100%" stop-color="#9f1239" />
+                    <stop offset="100%" stop-color="#991b1b" />
                   </linearGradient>
-                  <linearGradient id="blueSwirl" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <linearGradient id="mcpsBlue" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="#3b82f6" />
-                    <stop offset="100%" stop-color="#1e3a8a" />
+                    <stop offset="100%" stop-color="#1e1b4b" />
                   </linearGradient>
+                  <radialGradient id="mcpsCore" cx="50%" cy="35%" r="65%">
+                    <stop offset="0%" stop-color="#60a5fa" />
+                    <stop offset="100%" stop-color="#1e3a8a" />
+                  </radialGradient>
                 </defs>
-                <path d="M 50,5 A 45,45 0 0,1 95,50 C 85,50 70,35 50,30 C 35,26 25,35 15,45 C 20,20 35,8 50,5 Z" fill="url(#redSwirl)" />
-                <path d="M 50,95 A 45,45 0 0,1 5,50 C 15,50 30,65 50,70 C 65,74 75,65 85,55 C 80,80 65,92 50,95 Z" fill="url(#blueSwirl)" />
-                <circle cx="50" cy="50" r="11" fill="#60a5fa" />
+                <path d="M52 6C26 6 8 25 8 50c0 15 8 28 19 35-8-10-10-24-5-37 6-15 21-24 37-22 12 2 22 9 28 19C84 22 70 6 52 6z" fill="url(#mcpsRed)"/>
+                <path d="M48 94c26 0 44-19 44-44 0-15-8-28-19-35 8 10 10 24 5 37-6 15-21 24-37 22-12-2-22-9-28-19 3 23 17 39 35 39z" fill="url(#mcpsBlue)"/>
+                <circle cx="50" cy="50" r="11" fill="url(#mcpsCore)"/>
               </svg>
-              <div class="flex flex-col">
-                <span class="text-xs sm:text-sm font-black text-blue-400 tracking-wider leading-none uppercase">MILKYWAY CONTROL</span>
-                <span class="text-[8px] sm:text-[10px] font-bold text-slate-300 tracking-tight leading-tight uppercase">& POWER SERVICES CORP.</span>
+              <div class="flex flex-col leading-none">
+                <span class="text-[11px] sm:text-xs font-extrabold tracking-wider text-blue-400 uppercase">MILKYWAY CONTROL</span>
+                <span class="text-[8px] sm:text-[9px] font-bold tracking-tight text-slate-400 uppercase mt-0.5">&amp; POWER SERVICES CORP.</span>
               </div>
             </div>
           </div>
 
-          <div class="h-7 w-[1px] bg-slate-700 hidden sm:block"></div>
+          <div class="hidden sm:block h-7 w-px bg-slate-800"></div>
 
-          <div>
-            <h1 class="text-xs sm:text-base font-bold text-white leading-tight flex items-center gap-2">
-              BizOps Hub
-              <span id="sync-badge" class="px-2 py-0.5 text-[10px] sm:text-xs font-medium rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
-                <i class="fa-solid fa-hard-drive text-[10px]"></i> Connecting...
-              </span>
-            </h1>
-            <p class="text-[11px] text-slate-400 hidden lg:block">Central Operations & Inter-Departmental Tracking</p>
+          <!-- Board Title + Live Sync Status Button -->
+          <div class="flex flex-col min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-xs sm:text-sm font-bold text-white truncate">BizOps Hub</h1>
+              <button id="btn-sync-status" type="button"
+                class="group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
+                title="Click to open Cloud Sync Diagnostics">
+                <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="sync-label">Connecting...</span>
+              </button>
+            </div>
+            <p class="hidden xl:block text-[11px] text-slate-400 truncate">Central Operations &amp; Inter-Departmental Tracking</p>
           </div>
         </div>
 
-        <!-- Action Buttons (Desktop & Tablet) -->
-        <div class="hidden md:flex items-center gap-2">
-          <button onclick="toggleStandupMode()" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow transition flex items-center gap-1.5">
-            <i class="fa-solid fa-stopwatch"></i> 10-Min Standup
+        <!-- Right: Desktop Controls -->
+        <div class="hidden lg:flex items-center gap-2">
+          <!-- View Switcher -->
+          <div class="inline-flex bg-surface-950 p-1 rounded-xl border border-slate-800">
+            <button id="btn-view-board" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5">
+              <i class="fa-solid fa-table-columns text-[11px]"></i> Board
+            </button>
+            <button id="btn-view-list" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-list text-[11px]"></i> List
+            </button>
+          </div>
+
+          <button id="btn-standup-desktop" type="button" class="px-3 py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+            <i class="fa-solid fa-stopwatch"></i> Standup
           </button>
-          <button onclick="openNewTicketModal()" class="px-3 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-semibold shadow transition flex items-center gap-1.5">
+
+          <button id="btn-sop-desktop" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-book-open text-slate-400"></i> SOP Matrix
+          </button>
+
+          <button id="btn-diagnostics-desktop" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
+            <i class="fa-solid fa-cloud text-sky-400"></i> Cloud Sync
+          </button>
+
+          <button id="btn-new-desktop" type="button" class="px-3.5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
             <i class="fa-solid fa-plus"></i> New Request
-          </button>
-          <button onclick="openConfigModal()" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-xs font-medium transition flex items-center gap-1.5 border border-slate-600">
-            <i class="fa-solid fa-cloud"></i> Cloud Sync
-          </button>
-          <button onclick="openSOPModal()" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-xs font-medium transition flex items-center gap-1.5 border border-slate-600">
-            <i class="fa-solid fa-book-open"></i> SOP Guidelines
           </button>
         </div>
 
-        <!-- Mobile Header Actions -->
-        <div class="flex items-center gap-2 md:hidden">
-          <button onclick="openNewTicketModal()" class="p-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-semibold shadow flex items-center gap-1">
-            <i class="fa-solid fa-plus"></i>
+        <!-- Right: Mobile & Tablet Controls -->
+        <div class="flex lg:hidden items-center gap-2">
+          <button id="btn-new-mobile" type="button" class="px-3 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow flex items-center gap-1.5" aria-label="New Request">
+            <i class="fa-solid fa-plus"></i> <span class="hidden sm:inline">New</span>
           </button>
-          <button onclick="toggleMobileMenu()" class="p-2.5 bg-slate-700 text-slate-200 rounded-lg border border-slate-600 text-sm">
-            <i class="fa-solid fa-bars"></i>
+          <button id="btn-mobile-menu" type="button" class="p-2.5 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl border border-slate-700" aria-label="Toggle Menu">
+            <i class="fa-solid fa-bars text-sm"></i>
           </button>
         </div>
 
       </div>
     </div>
 
-    <!-- Mobile Slide-down Menu -->
-    <div id="mobile-menu" class="hidden md:hidden bg-slate-800 border-b border-slate-700 px-4 py-3 space-y-2">
-      <button onclick="toggleStandupMode(); toggleMobileMenu();" class="w-full text-left px-3 py-2.5 bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold flex items-center gap-2">
-        <i class="fa-solid fa-stopwatch text-indigo-400"></i> Start 10-Min Daily Standup
-      </button>
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button onclick="openConfigModal(); toggleMobileMenu();" class="px-3 py-2 bg-slate-700 text-slate-200 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border border-slate-600">
-          <i class="fa-solid fa-cloud"></i> Cloud Sync
+    <!-- Mobile Dropdown Drawer -->
+    <div id="mobile-drawer" class="hidden lg:hidden bg-surface-900 border-t border-slate-800 px-4 py-3 space-y-2.5 shadow-xl">
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-mob-view-board" type="button" class="py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-table-columns"></i> Kanban View
         </button>
-        <button onclick="openSOPModal(); toggleMobileMenu();" class="px-3 py-2 bg-slate-700 text-slate-200 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border border-slate-600">
-          <i class="fa-solid fa-book-open"></i> SOP Matrix
+        <button id="btn-mob-view-list" type="button" class="py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-list"></i> List View
+        </button>
+      </div>
+      <button id="btn-standup-mobile" type="button" class="w-full py-2.5 px-3 bg-indigo-600/25 border border-indigo-500/40 text-indigo-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2">
+        <i class="fa-solid fa-stopwatch text-indigo-400"></i> Toggle 10-Min Daily Standup
+      </button>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-diagnostics-mobile" type="button" class="py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-cloud text-sky-400"></i> Cloud Sync
+        </button>
+        <button id="btn-sop-mobile" type="button" class="py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-book-open text-brand-400"></i> SOP Matrix
         </button>
       </div>
     </div>
   </header>
 
-  <!-- STANDUP TIMER BANNER -->
-  <div id="standup-banner" class="hidden bg-indigo-950 border-b border-indigo-700/60 py-3 px-4 shadow-inner">
-    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="p-2 bg-indigo-600 rounded-lg text-white font-mono text-lg font-bold min-w-[80px] text-center" id="standup-timer">
+  <!-- ===================================================================== -->
+  <!-- CLOUD ERROR BANNER (Only shown if Firestore returns a permission/net err) -->
+  <!-- ===================================================================== -->
+  <div id="cloud-error-banner" class="hidden bg-red-950/90 border-b border-red-500/40 px-4 py-2.5">
+    <div class="max-w-[1600px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2 text-red-200">
+        <i class="fa-solid fa-circle-exclamation text-red-400 text-sm shrink-0"></i>
+        <span id="cloud-error-text">Cloud database connection blocked. Click "Fix Cloud Sync" for instant diagnostics.</span>
+      </div>
+      <button id="btn-open-fix-banner" type="button" class="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold shrink-0 transition">
+        Fix Cloud Sync
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 10-MINUTE DAILY STANDUP COMMAND BANNER                                -->
+  <!-- ===================================================================== -->
+  <div id="standup-banner" class="hidden bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 border-b border-indigo-500/30 px-4 py-3 shadow-inner">
+    <div class="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+      <div class="flex items-center gap-3 w-full md:w-auto">
+        <div id="standup-timer-display" class="px-3.5 py-2 bg-indigo-600/25 border border-indigo-500/50 rounded-xl font-mono text-xl font-bold text-indigo-100 min-w-[92px] text-center tracking-wider">
           10:00
         </div>
-        <div>
-          <h2 class="text-xs font-bold text-indigo-200 uppercase tracking-wider">10-Minute BizOps Standup Mode</h2>
-          <p class="text-xs text-indigo-300">Target: Review blockers & daily handoffs. Maximum 2 mins per coordinator.</p>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-200">Daily 10-Min BizOps Standup</h2>
+            <span class="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">09:00 AM Protocol</span>
+          </div>
+          <p class="text-[11px] text-indigo-300/80 mt-0.5">Focus: P1 Criticals (2m) → Active Blockers (4m) → Intake Queue (2m) → 24h SLA Risks (2m).</p>
+          <!-- Timer Progress Bar -->
+          <div class="w-full h-1 bg-slate-800 rounded-full mt-2 overflow-hidden">
+            <div id="standup-progress-bar" class="h-full bg-indigo-400 transition-all duration-1000" style="width: 100%"></div>
+          </div>
         </div>
       </div>
-      <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
-        <button id="timer-btn" onclick="toggleTimer()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-bold transition">
+
+      <div class="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
+        <button id="btn-standup-focus" type="button" class="px-3 py-1.5 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i class="fa-solid fa-bullseye text-amber-400"></i> Focus P1 &amp; Blocked
+        </button>
+        <button id="btn-timer-toggle" type="button" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold shadow transition">
           Start Timer
         </button>
-        <button onclick="resetTimer()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs font-medium transition">
+        <button id="btn-timer-reset" type="button" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">
           Reset
         </button>
-        <button onclick="toggleStandupMode()" class="px-3 py-1.5 bg-slate-800 hover:bg-red-900/50 text-red-300 rounded text-xs font-medium transition">
-          Exit Mode
+        <button id="btn-standup-close" type="button" class="px-3 py-1.5 bg-slate-800 hover:bg-red-950 text-red-300 border border-slate-700 rounded-lg text-xs font-medium transition">
+          Exit
         </button>
       </div>
     </div>
   </div>
 
-  <!-- MAIN APP CONTAINER -->
-  <main class="flex-1 flex flex-col max-w-7xl w-full mx-auto p-3 sm:p-6 gap-4 overflow-hidden">
+  <!-- ===================================================================== -->
+  <!-- MAIN WORKSPACE                                                        -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 flex flex-col max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 gap-4 overflow-hidden">
 
-    <!-- SEARCH & FILTER BAR -->
-    <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-      
-      <!-- Search Input -->
+    <!-- KPI METRIC STRIP -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+      <button id="kpi-active" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
+        <div>
+          <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active Requests</p>
+          <p id="stat-active" class="text-xl sm:text-2xl font-extrabold text-white mt-0.5 font-mono">0</p>
+        </div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center text-blue-400 group-hover:scale-105 transition">
+          <i class="fa-solid fa-layer-group"></i>
+        </div>
+      </button>
+
+      <button id="kpi-p1" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
+        <div>
+          <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">P1 Critical (4-8h)</p>
+          <p id="stat-p1" class="text-xl sm:text-2xl font-extrabold text-amber-400 mt-0.5 font-mono">0</p>
+        </div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 group-hover:scale-105 transition">
+          <i class="fa-solid fa-bolt"></i>
+        </div>
+      </button>
+
+      <button id="kpi-blocked" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
+        <div>
+          <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active Blockers</p>
+          <p id="stat-blocked" class="text-xl sm:text-2xl font-extrabold text-red-400 mt-0.5 font-mono">0</p>
+        </div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-red-500/15 border border-red-500/25 flex items-center justify-center text-red-400 group-hover:scale-105 transition">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+      </button>
+
+      <button id="kpi-done" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
+        <div>
+          <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Completed</p>
+          <p id="stat-done" class="text-xl sm:text-2xl font-extrabold text-emerald-400 mt-0.5 font-mono">0</p>
+        </div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+      </button>
+    </section>
+
+    <!-- SEARCH & FILTER TOOLBAR -->
+    <section class="bg-surface-900/90 p-3 rounded-2xl border border-slate-800 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+      <!-- Search Box -->
       <div class="relative flex-1">
-        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-        <input type="text" id="search-input" oninput="renderBoard()" placeholder="Search project, ticket, client, or tag..." 
-          class="w-full bg-slate-900 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-brand-500">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+        <input id="search-input" type="text" placeholder="Search ticket ID, project, client, or blocker..."
+          class="w-full bg-surface-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
       </div>
 
-      <!-- Department & Coordinator Filters -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-        <select id="filter-dept" onchange="renderBoard()" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+      <!-- Filter Controls -->
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
+        <select id="filter-dept" aria-label="Filter by Department"
+          class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0">
           <option value="ALL">All Departments</option>
           <option value="SALES">Sales</option>
           <option value="TECH">Tech</option>
@@ -207,81 +356,106 @@
           <option value="MARKETING">Marketing</option>
         </select>
 
-        <select id="filter-coord" onchange="renderBoard()" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+        <select id="filter-coord" aria-label="Filter by Coordinator"
+          class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0">
           <option value="ALL">All Coordinators</option>
-          <option value="SC1">Sales Coord 1</option>
-          <option value="SC2">Sales Coord 2</option>
-          <option value="TC">Tech Coord</option>
+          <option value="SC1">Sales Coord 1 (SC1)</option>
+          <option value="SC2">Sales Coord 2 (SC2)</option>
+          <option value="TC">Tech Coord (TC)</option>
         </select>
 
-        <button onclick="toggleBlockerFilter()" id="btn-filter-blockers" class="px-2.5 py-2 bg-slate-900 border border-slate-700 text-slate-300 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition">
+        <select id="filter-priority" aria-label="Filter by Priority"
+          class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0">
+          <option value="ALL">All Priorities</option>
+          <option value="P1">P1 Critical</option>
+          <option value="P2">P2 Standard</option>
+          <option value="P3">P3 Low</option>
+        </select>
+
+        <button id="btn-filter-blockers" type="button"
+          class="px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0">
           <i class="fa-solid fa-triangle-exclamation text-red-400"></i> Blocked Only
         </button>
+
+        <button id="btn-clear-filters" type="button"
+          class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium whitespace-nowrap transition shrink-0">
+          Reset
+        </button>
       </div>
+    </section>
 
+    <!-- MOBILE COLUMN NAV TABS (Hidden on desktop & hidden in List view) -->
+    <div id="mobile-col-tabs" class="flex xl:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <!-- Rendered dynamically with live counts -->
     </div>
 
-    <!-- MOBILE COLUMN NAV TAB BAR -->
-    <div class="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-      <button onclick="setMobileActiveColumn('ALL')" id="mob-tab-ALL" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-brand-600 text-white shadow">
-        All Columns
-      </button>
-      <button onclick="setMobileActiveColumn('BACKLOG')" id="mob-tab-BACKLOG" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
-        1. Backlog
-      </button>
-      <button onclick="setMobileActiveColumn('INTAKE')" id="mob-tab-INTAKE" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
-        2. Intake Verification
-      </button>
-      <button onclick="setMobileActiveColumn('IN_PROGRESS')" id="mob-tab-IN_PROGRESS" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
-        3. In Progress
-      </button>
-      <button onclick="setMobileActiveColumn('BLOCKED')" id="mob-tab-BLOCKED" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
-        4. Blocked / Pending
-      </button>
-      <button onclick="setMobileActiveColumn('DONE')" id="mob-tab-DONE" class="mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700">
-        5. Completed
-      </button>
-    </div>
-
-    <!-- KANBAN BOARD AREA -->
-    <div class="flex-1 overflow-x-auto overflow-y-auto pb-4">
-      <div id="board-container" class="flex md:grid md:grid-cols-5 gap-3 min-w-full md:min-w-0 h-full snap-x-mandatory">
-        <!-- Kanban Columns generated dynamically -->
+    <!-- KANBAN BOARD VIEW -->
+    <section id="kanban-view" class="flex-1 overflow-x-auto overflow-y-auto pb-3">
+      <div id="board-container" class="flex xl:grid xl:grid-cols-5 gap-3.5 min-w-full xl:min-w-0 h-full snap-x-mandatory">
+        <!-- Columns rendered dynamically -->
       </div>
-    </div>
+    </section>
+
+    <!-- LIST / TABLE VIEW -->
+    <section id="list-view" class="hidden flex-1 overflow-auto bg-surface-900/90 border border-slate-800 rounded-2xl">
+      <div class="min-w-[820px]">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-surface-950/90 sticky top-0 z-10 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+            <tr>
+              <th class="py-3 px-4 font-semibold">ID &amp; Priority</th>
+              <th class="py-3 px-4 font-semibold">Request / Client</th>
+              <th class="py-3 px-4 font-semibold">Handoff Route</th>
+              <th class="py-3 px-4 font-semibold">Coord</th>
+              <th class="py-3 px-4 font-semibold">Stage</th>
+              <th class="py-3 px-4 font-semibold text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="list-tbody" class="divide-y divide-slate-800/70 text-xs">
+            <!-- Rows rendered dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </section>
 
   </main>
 
-  <!-- NEW/EDIT TICKET MODAL -->
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: CREATE / EDIT TICKET                                         -->
+  <!-- ===================================================================== -->
   <div id="ticket-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[90vh]">
-      
-      <!-- Modal Header -->
-      <div class="px-5 py-4 border-b border-slate-700 flex items-center justify-between bg-slate-800/80 sticky top-0 z-10">
-        <h3 id="modal-title" class="text-base font-bold text-white flex items-center gap-2">
+    <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-2xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-surface-900 sticky top-0 z-10">
+        <h3 id="modal-title" class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
           <i class="fa-solid fa-square-plus text-brand-500"></i> New BizOps Request
         </h3>
-        <button onclick="closeTicketModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">
-          <i class="fa-solid fa-xmark text-lg"></i>
+        <button type="button" data-close-modal="ticket-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+          <i class="fa-solid fa-xmark text-base"></i>
         </button>
       </div>
 
-      <!-- Modal Body Form -->
-      <form id="ticket-form" onsubmit="handleTicketFormSubmit(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+      <!-- Form -->
+      <form id="ticket-form" class="p-5 space-y-4 overflow-y-auto flex-1">
         <input type="hidden" id="ticket-id">
 
-        <!-- Title / Project Name -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Request Title / Project Name *</label>
-          <input type="text" id="form-title" required placeholder="e.g., Vertis North Site Access & PO Verification" 
-            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="form-title" class="block text-xs font-semibold text-slate-300 mb-1">Request Title / Project *</label>
+            <input id="form-title" type="text" required placeholder="e.g., Vertis North Site Access & PO Verification"
+              class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label for="form-client" class="block text-xs font-semibold text-slate-300 mb-1">Client / Site</label>
+            <input id="form-client" type="text" placeholder="e.g., Ayala Land"
+              class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+          </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <!-- Source Dept -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Source Department *</label>
-            <select id="form-source-dept" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+            <label for="form-source-dept" class="block text-xs font-semibold text-slate-300 mb-1">From Dept *</label>
+            <select id="form-source-dept" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
               <option value="SALES">Sales</option>
               <option value="TECH">Tech</option>
               <option value="FINANCE">Finance</option>
@@ -289,11 +463,9 @@
               <option value="MARKETING">Marketing</option>
             </select>
           </div>
-
-          <!-- Target Dept -->
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Target Department *</label>
-            <select id="form-target-dept" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+            <label for="form-target-dept" class="block text-xs font-semibold text-slate-300 mb-1">To Dept *</label>
+            <select id="form-target-dept" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
               <option value="TECH">Tech</option>
               <option value="FINANCE">Finance</option>
               <option value="ADMIN">Admin</option>
@@ -301,187 +473,328 @@
               <option value="MARKETING">Marketing</option>
             </select>
           </div>
+          <div>
+            <label for="form-stage" class="block text-xs font-semibold text-slate-300 mb-1">Workflow Stage *</label>
+            <select id="form-stage" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+              <option value="BACKLOG">1. Backlog</option>
+              <option value="INTAKE" selected>2. Intake Verification</option>
+              <option value="IN_PROGRESS">3. In Progress</option>
+              <option value="BLOCKED">4. Blocked / Pending</option>
+              <option value="DONE">5. Completed</option>
+            </select>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <!-- Assigned Coordinator -->
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Assigned Coordinator *</label>
-            <select id="form-coordinator" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
-              <option value="SC1">Sales Coordinator 1</option>
-              <option value="SC2">Sales Coordinator 2</option>
-              <option value="TC">Tech Coordinator</option>
+            <label for="form-coordinator" class="block text-xs font-semibold text-slate-300 mb-1">Assigned Coordinator *</label>
+            <select id="form-coordinator" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+              <option value="SC1">Sales Coordinator 1 (SC1)</option>
+              <option value="SC2">Sales Coordinator 2 (SC2)</option>
+              <option value="TC">Tech Coordinator (TC)</option>
             </select>
           </div>
-
-          <!-- SLA Priority -->
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">SLA Priority *</label>
-            <select id="form-priority" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
-              <option value="P1">P1 - Critical (4-8 Hrs)</option>
-              <option value="P2" selected>P2 - Standard (24 Hrs)</option>
-              <option value="P3">P3 - Low/Strategic (3-5 Days)</option>
+            <label for="form-priority" class="block text-xs font-semibold text-slate-300 mb-1">SLA Priority *</label>
+            <select id="form-priority" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500">
+              <option value="P1">P1 — Critical (4–8 Hrs SLA)</option>
+              <option value="P2" selected>P2 — Standard (24 Hrs SLA)</option>
+              <option value="P3">P3 — Low / Strategic (3–5 Days)</option>
             </select>
           </div>
         </div>
 
-        <!-- Description / Required Inputs -->
         <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Required Inputs / Request Details</label>
-          <textarea id="form-description" rows="3" placeholder="Provide contract link, PO number, or specifics per SOP guidelines..." 
-            class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"></textarea>
+          <label for="form-description" class="block text-xs font-semibold text-slate-300 mb-1">Details, PO / Reference # &amp; Required Inputs</label>
+          <textarea id="form-description" rows="3" placeholder="Attach email reference subject, PO #, contract link, or scope notes..."
+            class="w-full bg-surface-950 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"></textarea>
         </div>
 
-        <!-- Blocker Toggle & Blocker Reason -->
-        <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-700 space-y-2">
+        <!-- SOP Intake Checklist -->
+        <div class="bg-surface-950/70 p-3.5 rounded-xl border border-slate-800 space-y-2.5">
           <div class="flex items-center justify-between">
-            <label class="text-xs font-bold text-red-400 flex items-center gap-1.5">
-              <i class="fa-solid fa-triangle-exclamation"></i> Flag as Active Blocker
-            </label>
-            <input type="checkbox" id="form-is-blocked" onchange="toggleBlockerInput(this.checked)" class="w-4 h-4 accent-red-500 rounded">
+            <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-list-check text-brand-400"></i> SOP Required Inputs Checklist
+            </span>
+            <span class="text-[10px] text-slate-400">Verify before execution</span>
           </div>
-          <div id="blocker-reason-container" class="hidden">
-            <input type="text" id="form-blocker-reason" placeholder="State who/what is blocking (e.g., Waiting on Finance RFB clearance)" 
-              class="w-full bg-slate-950 border border-red-500/40 rounded-lg px-3 py-2 text-xs text-red-200 placeholder-red-900/60 focus:outline-none focus:border-red-500">
+          <div id="form-checklist-items" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <!-- Rendered dynamically -->
           </div>
         </div>
 
+        <!-- Blocker Box -->
+        <div class="bg-red-950/20 p-3.5 rounded-xl border border-red-500/30 space-y-2.5">
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-xs font-bold text-red-300 flex items-center gap-1.5">
+              <i class="fa-solid fa-triangle-exclamation text-red-400"></i> Flag as Active Blocker
+            </span>
+            <input id="form-is-blocked" type="checkbox" class="w-4 h-4 accent-red-500 rounded cursor-pointer">
+          </label>
+          <div id="blocker-reason-container" class="hidden">
+            <input id="form-blocker-reason" type="text" placeholder="Who/what is blocking? (e.g., Waiting on Admin safety permit)"
+              class="w-full bg-surface-950 border border-red-500/40 rounded-xl px-3 py-2 text-xs text-red-100 placeholder-red-400/50 focus:outline-none focus:border-red-400">
+          </div>
+        </div>
       </form>
 
-      <!-- Modal Footer -->
-      <div class="px-5 py-3 bg-slate-900 border-t border-slate-700 flex items-center justify-end gap-2 sticky bottom-0 z-10">
-        <button type="button" onclick="closeTicketModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">
+      <!-- Footer -->
+      <div class="px-5 py-3.5 bg-surface-950 border-t border-slate-800 flex items-center justify-end gap-2 sticky bottom-0 z-10">
+        <button type="button" data-close-modal="ticket-modal" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition">
           Cancel
         </button>
-        <button type="button" onclick="document.getElementById('ticket-form').requestSubmit()" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold shadow transition">
-          Save Ticket
+        <button id="btn-save-ticket" type="button" class="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
+          <i class="fa-solid fa-cloud-arrow-up"></i> Save Ticket
         </button>
       </div>
-
     </div>
   </div>
 
-  <!-- TAP-TO-MOVE MODAL FOR MOBILE -->
-  <div id="move-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between border-b border-slate-700 pb-3">
-        <h3 class="text-sm font-bold text-white">Move Ticket Stage</h3>
-        <button onclick="closeMoveModal()" class="text-slate-400 hover:text-white p-1">
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: MOBILE / QUICK TAP-TO-MOVE STAGE                             -->
+  <!-- ===================================================================== -->
+  <div id="move-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-surface-900 border-t sm:border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">Move Ticket Stage</h3>
+          <p id="move-modal-subtitle" class="text-[11px] text-slate-400 truncate max-w-[260px]"></p>
+        </div>
+        <button type="button" data-close-modal="move-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
-      <input type="hidden" id="move-ticket-id">
-      <div class="space-y-2" id="move-modal-options">
+      <div id="move-modal-options" class="space-y-2">
         <!-- Rendered dynamically -->
       </div>
     </div>
   </div>
 
-  <!-- CLOUD SYNC CONFIG MODAL -->
-  <div id="config-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden my-auto">
-      <div class="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-cloud text-indigo-400"></i> Firebase Real-Time Cloud Sync
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: CLOUD SYNC DIAGNOSTICS & SELF-TEST                           -->
+  <!-- ===================================================================== -->
+  <div id="diagnostics-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-cloud text-sky-400"></i> Live Cloud Sync &amp; Diagnostics
         </h3>
-        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-white p-1">
+        <button type="button" data-close-modal="diagnostics-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
-      <div class="p-5 space-y-3">
-        <p class="text-xs text-slate-300 leading-relaxed">
-          Cloud sync is hardcoded for your organization. You can also view or paste custom JSON overrides below if needed.
-        </p>
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Firebase Config Snippet / JSON</label>
-          <textarea id="config-json-input" rows="5" placeholder='const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "..." };' 
-            class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 font-mono text-xs text-emerald-400 placeholder-slate-600 focus:outline-none focus:border-brand-500"></textarea>
-        </div>
-        <div id="config-error" class="hidden p-2.5 bg-red-950/60 border border-red-500/40 text-red-300 text-xs rounded-lg"></div>
-      </div>
-      <div class="px-5 py-3 bg-slate-900 border-t border-slate-700 flex items-center justify-between">
-        <button onclick="clearFirebaseConfig()" class="text-xs text-red-400 hover:underline">
-          Reset to Default Hardcoded Config
-        </button>
-        <div class="flex items-center gap-2">
-          <button onclick="closeConfigModal()" class="px-3 py-1.5 bg-slate-800 text-slate-300 rounded-lg text-xs font-medium">Cancel</button>
-          <button onclick="saveFirebaseConfig()" class="px-4 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold shadow">Save Override</button>
-        </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- SOP GUIDELINES MODAL -->
-  <div id="sop-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
-    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-3xl h-[85vh] shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-700 flex items-center justify-between bg-slate-800">
-        <h3 class="text-sm font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-book-open text-brand-500"></i> BizOps SOP Inter-Departmental Matrix
-        </h3>
-        <button onclick="closeSOPModal()" class="text-slate-400 hover:text-white p-1">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-      <div class="p-5 overflow-y-auto space-y-4 text-xs text-slate-300 leading-relaxed flex-1">
-        
-        <div class="bg-slate-900/60 p-3 rounded-xl border border-slate-700">
-          <h4 class="font-bold text-brand-400 text-xs uppercase tracking-wider mb-1">Golden Rule</h4>
-          <p>All cross-departmental requests and project handoffs must be documented and coursed through official email correspondence & platforms to be queued or acted upon by BizOps or tracked on this board.</p>
-        </div>
-
-        <div>
-          <h4 class="font-bold text-white text-sm mb-2 border-b border-slate-700 pb-1">Priority SLAs</h4>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div class="p-2.5 bg-slate-900 rounded-lg border border-red-500/30">
-              <span class="font-bold text-red-400 block">P1: Critical (4-8 Hrs)</span>
-              <span>Client project halted, immediate revenue risk.</span>
-            </div>
-            <div class="p-2.5 bg-slate-900 rounded-lg border border-amber-500/30">
-              <span class="font-bold text-amber-400 block">P2: Standard (24 Hrs)</span>
-              <span>Routine contracts, billing triggers, site access.</span>
-            </div>
-            <div class="p-2.5 bg-slate-900 rounded-lg border border-blue-500/30">
-              <span class="font-bold text-blue-400 block">P3: Low (3-5 Days)</span>
-              <span>Case studies, non-urgent data requests.</span>
-            </div>
+      <div class="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+        <!-- Live Telemetry Grid -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-surface-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">Firebase Project</span>
+            <span id="diag-project" class="text-slate-100 font-mono font-bold mt-1 block truncate">—</span>
+          </div>
+          <div class="bg-surface-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">Sync Status</span>
+            <span id="diag-status" class="font-bold mt-1 block">—</span>
+          </div>
+          <div class="bg-surface-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">Environment</span>
+            <span id="diag-env" class="text-slate-300 font-medium mt-1 block">—</span>
+          </div>
+          <div class="bg-surface-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">Last Cloud Sync</span>
+            <span id="diag-last-sync" class="text-slate-300 font-mono mt-1 block">Not synced yet</span>
           </div>
         </div>
 
-        <div>
-          <h4 class="font-bold text-white text-sm mb-2 border-b border-slate-700 pb-1">Inter-Departmental Handoffs</h4>
-          <ul class="space-y-2">
-            <li class="bg-slate-900 p-2.5 rounded-lg border border-slate-700">
-              <strong class="text-emerald-400">Sales → BizOps:</strong> Signed Agreement, Client Contacts, Commercial Terms, Scope Brief.
-            </li>
-            <li class="bg-slate-900 p-2.5 rounded-lg border border-slate-700">
-              <strong class="text-blue-400">BizOps → Tech:</strong> Technical Specs check, Resource assignment, GANTT Chart within 24h.
-            </li>
-            <li class="bg-slate-900 p-2.5 rounded-lg border border-slate-700">
-              <strong class="text-amber-400">BizOps → Finance:</strong> Deposit invoice trigger, PO verification, Milestone billing clearance.
-            </li>
-            <li class="bg-slate-900 p-2.5 rounded-lg border border-slate-700">
-              <strong class="text-purple-400">BizOps → Admin:</strong> Contracts/NDAs filing, Site Access Permits, Bonds (Surety/Performance/Retention), Accreditation.
-            </li>
-          </ul>
+        <!-- Live Self-Test Action -->
+        <div class="bg-surface-950 p-4 rounded-xl border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-white">1-Click Read/Write Self-Test</h4>
+              <p class="text-[11px] text-slate-400 mt-0.5">Tests writing and deleting a tiny ping record on your live Firebase database.</p>
+            </div>
+            <button id="btn-run-selftest" type="button" class="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold shrink-0 transition flex items-center gap-1.5">
+              <i class="fa-solid fa-plug-circle-check"></i> Test Now
+            </button>
+          </div>
+          <div id="selftest-output" class="hidden p-3 rounded-xl border text-[11px] leading-relaxed font-mono"></div>
         </div>
 
+        <!-- Firestore Rules Fix Helper (Always accessible so user can fix expired Test Mode rules) -->
+        <div class="bg-surface-950 p-4 rounded-xl border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="font-bold text-amber-300 flex items-center gap-1.5">
+              <i class="fa-solid fa-shield-halved"></i> Why Sync Fails: Expired 30-Day Test Rules
+            </h4>
+            <button id="btn-copy-rules" type="button" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-semibold transition flex items-center gap-1">
+              <i class="fa-regular fa-copy"></i> Copy Rules
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Firebase "Test Mode" automatically locks your database after 30 days. In Firebase Console, open <strong>Firestore Database → Rules</strong>, replace everything with the block below, and click <strong>Publish</strong>:
+          </p>
+          <pre id="firestore-rules-snippet" class="bg-slate-950 border border-slate-800 p-3 rounded-xl font-mono text-[11px] text-emerald-400 overflow-x-auto">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}</pre>
+        </div>
+
+        <!-- Data Utilities -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button id="btn-seed-demo" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+            <i class="fa-solid fa-wand-magic-sparkles text-brand-400"></i> Load Sample MCPS Tickets
+          </button>
+          <button id="btn-export-json" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+            <i class="fa-solid fa-download text-sky-400"></i> Export Backup (.json)
+          </button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- JAVASCRIPT LOGIC -->
-  <script>
-    // --- BOARD COLUMNS SPECIFICATION ---
-    const COLUMNS = [
-      { id: 'BACKLOG', title: '1. Backlog', color: 'border-slate-600', badgeBg: 'bg-slate-700' },
-      { id: 'INTAKE', title: '2. Intake Verification', color: 'border-blue-500', badgeBg: 'bg-blue-600' },
-      { id: 'IN_PROGRESS', title: '3. In Progress', color: 'border-amber-500', badgeBg: 'bg-amber-600' },
-      { id: 'BLOCKED', title: '4. Blocked / Pending', color: 'border-red-500', badgeBg: 'bg-red-600' },
-      { id: 'DONE', title: '5. Completed', color: 'border-emerald-500', badgeBg: 'bg-emerald-600' }
-    ];
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: SOP INTER-DEPARTMENTAL MATRIX                                -->
+  <!-- ===================================================================== -->
+  <div id="sop-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl max-h-[88vh] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-book-open text-brand-400"></i> BizOps SOP Inter-Departmental Matrix
+        </h3>
+        <button type="button" data-close-modal="sop-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
 
-    // HARDCODED FIREBASE CONFIG (Guarantees multi-computer team sync automatically)
-    const HARDCODED_FIREBASE_CONFIG = {
+      <!-- SOP Tabs -->
+      <div class="px-5 pt-3 bg-surface-950/50 border-b border-slate-800 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <button type="button" data-sop-tab="overview" class="sop-tab px-3 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 whitespace-nowrap">Golden Rule &amp; SLAs</button>
+        <button type="button" data-sop-tab="inbound" class="sop-tab px-3 py-2 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap">Inbound (Depts → BizOps)</button>
+        <button type="button" data-sop-tab="outbound" class="sop-tab px-3 py-2 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap">Outbound (BizOps → Depts)</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 text-xs text-slate-300 leading-relaxed flex-1">
+        <!-- Tab 1: Overview -->
+        <div id="sop-panel-overview" class="sop-panel space-y-4">
+          <div class="bg-brand-500/10 p-4 rounded-xl border border-brand-500/30">
+            <h4 class="font-bold text-brand-400 text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5">
+              <i class="fa-solid fa-star"></i> The Golden Rule
+            </h4>
+            <p class="text-slate-200">
+              All cross-departmental requests and project handoffs must be documented via official email correspondence and logged on this <strong>Central Ops Board</strong>. Verbal or untracked chat requests will not enter the work queue until logged.
+            </p>
+          </div>
+
+          <div>
+            <h4 class="font-bold text-white text-sm mb-2.5">Service Level Agreements (SLAs)</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div class="p-3.5 bg-surface-950 rounded-xl border border-red-500/30">
+                <span class="font-bold text-red-400 block mb-1">P1: Critical (4–8 Hrs)</span>
+                <p class="text-[11px] text-slate-400">Active client project halted, safety/legal issue, or immediate revenue risk. 1h initial response.</p>
+              </div>
+              <div class="p-3.5 bg-surface-950 rounded-xl border border-amber-500/30">
+                <span class="font-bold text-amber-400 block mb-1">P2: Standard (24 Hrs)</span>
+                <p class="text-[11px] text-slate-400">Routine contracts, PO checks, deposit/billing triggers, site permits (&gt;48h out). 4h response.</p>
+              </div>
+              <div class="p-3.5 bg-surface-950 rounded-xl border border-blue-500/30">
+                <span class="font-bold text-blue-400 block mb-1">P3: Low (3–5 Days)</span>
+                <p class="text-[11px] text-slate-400">Case studies, non-urgent data requests, future campaign alignment. 1 business day response.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <h4 class="font-bold text-white mb-1">Escalation Path</h4>
+            <p class="text-[11px] text-slate-400">If a P1 ticket stays blocked &gt; 2 hours (or P2 &gt; 24 hours), flag it as a Blocker on the board and escalate directly to the <strong>Managing Director / Ops Lead</strong>.</p>
+          </div>
+        </div>
+
+        <!-- Tab 2: Inbound -->
+        <div id="sop-panel-inbound" class="sop-panel hidden space-y-2.5">
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-emerald-400 block mb-1">Sales → BizOps</strong>
+            <p class="text-[11px] text-slate-400"><strong>Inputs:</strong> Signed Agreement, Client Contacts, Commercial Terms, Scope Brief/BOQ.<br><strong>Output:</strong> Validated handoff checklist &amp; dispatch to Tech/Finance/Admin.</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-indigo-400 block mb-1">Tech → BizOps</strong>
+            <p class="text-[11px] text-slate-400"><strong>Inputs:</strong> Project Name, Site Location, Tech Roster, COCA / Client Acceptance Form.<br><strong>Output:</strong> Admin site permits/logistics or Finance milestone billing trigger.</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-amber-400 block mb-1">Finance → BizOps</strong>
+            <p class="text-[11px] text-slate-400"><strong>Inputs:</strong> Deal Value, Payment Terms, Invoice #, Vendor Invoice.<br><strong>Output:</strong> PO verification, SC client payment follow-up, or TC vendor sign-off.</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-rose-400 block mb-1">Admin → BizOps</strong>
+            <p class="text-[11px] text-slate-400"><strong>Inputs:</strong> Permit requirements, Draft Contracts, Equipment Manifest.<br><strong>Output:</strong> Client approvals gathered, central filing, and Tech site readiness alignment.</p>
+          </div>
+        </div>
+
+        <!-- Tab 3: Outbound -->
+        <div id="sop-panel-outbound" class="sop-panel hidden space-y-2.5">
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-indigo-400 block mb-1">BizOps → Tech</strong>
+            <p class="text-[11px] text-slate-400">Technical intake review, Engineer assignment, GANTT schedule within 24h, and Vendor work validation.</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-amber-400 block mb-1">BizOps → Finance</strong>
+            <p class="text-[11px] text-slate-400">Deposit &amp; Milestone Invoice issuance (RFB), Vendor payment processing, and Client credit clearance.</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-rose-400 block mb-1">BizOps → Admin</strong>
+            <p class="text-[11px] text-slate-400">Site Access Permits (24h prior), Fleet booking, Contracts/NDAs execution, Accreditations, and Bonds (Surety/Performance/Retention).</p>
+          </div>
+          <div class="bg-surface-950 p-3.5 rounded-xl border border-slate-800">
+            <strong class="text-emerald-400 block mb-1">BizOps → Sales &amp; Marketing</strong>
+            <p class="text-[11px] text-slate-400">Incomplete intake fixes (4h), overdue billing escalations (&gt;30d), renewals (&lt;60d), and completed project case studies.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 5: CUSTOM CONFIRMATION DIALOG (Replaces browser confirm())      -->
+  <!-- ===================================================================== -->
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-surface-900 border border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
+          <i class="fa-solid fa-trash-can"></i>
+        </div>
+        <div>
+          <h3 id="confirm-title" class="text-sm font-bold text-white">Delete Request?</h3>
+          <p id="confirm-message" class="text-xs text-slate-400 mt-1 leading-relaxed">This will remove the ticket for all team members in real time.</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="btn-confirm-cancel" type="button" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition">Cancel</button>
+        <button id="btn-confirm-ok" type="button" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold shadow transition">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST NOTIFICATION CONTAINER (Replaces browser alert())               -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC (MODULAR FIREBASE v11 + REAL-TIME STATE ENGINE)     -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. CONFIGURATION & CONSTANTS
+    // =========================================================================
+
+    // Your permanent Firebase config for GitHub Pages / multi-computer team sync
+    const MCPS_FIREBASE_CONFIG = {
       apiKey: "AIzaSyDhTZGA6KV8HaYaTQYDh96B4Od1kmIfDUY",
       authDomain: "central-ops-board.firebaseapp.com",
       projectId: "central-ops-board",
@@ -490,552 +803,1201 @@
       appId: "1:392259052021:web:18a3a9ce3af466e94bc0bc"
     };
 
-    // INITIAL DEMO DATA
-    const INITIAL_TICKETS = [
+    const COLUMNS = [
+      { id: 'BACKLOG', title: '1. Backlog', short: 'Backlog', accent: 'border-slate-600/80', dot: 'bg-slate-400', badge: 'bg-slate-700 text-slate-100' },
+      { id: 'INTAKE', title: '2. Intake Verification', short: 'Intake', accent: 'border-blue-500/60', dot: 'bg-blue-400', badge: 'bg-blue-600 text-white' },
+      { id: 'IN_PROGRESS', title: '3. In Progress', short: 'In Progress', accent: 'border-amber-500/60', dot: 'bg-amber-400', badge: 'bg-amber-600 text-white' },
+      { id: 'BLOCKED', title: '4. Blocked / Pending', short: 'Blocked', accent: 'border-red-500/70', dot: 'bg-red-400', badge: 'bg-red-600 text-white' },
+      { id: 'DONE', title: '5. Completed', short: 'Completed', accent: 'border-emerald-500/60', dot: 'bg-emerald-400', badge: 'bg-emerald-600 text-white' }
+    ];
+
+    const DEFAULT_CHECKLIST = [
+      { label: 'Official Email Thread Logged', done: true },
+      { label: 'Signed Agreement / PO Attached', done: false },
+      { label: 'Scope Brief / BOQ Verified', done: false },
+      { label: 'Site Access / Permits Ready', done: false }
+    ];
+
+    const DEPT_STYLES = {
+      SALES: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      TECH: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+      FINANCE: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      ADMIN: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      MARKETING: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30'
+    };
+
+    const SAMPLE_TICKETS = [
       {
-        id: 'TICK-101',
-        title: 'Vertis North Site Access & PO Check',
+        id: 'BIZ-101',
+        title: 'Vertis North Site Access & Safety Permit',
+        client: 'Vertis North Tower',
         sourceDept: 'SALES',
         targetDept: 'ADMIN',
         coordinator: 'SC1',
         priority: 'P1',
         columnId: 'BLOCKED',
-        description: 'Waiting on client safety permit clearance from Admin before Tech dispatch.',
+        description: 'Tech team ready for mobilization; awaiting Admin clearance on client safety permit and gate pass.',
         isBlocked: true,
-        blockerReason: 'Awaiting Admin Permit Approval',
-        createdAt: new Date().toISOString()
+        blockerReason: 'Awaiting Admin Building Permit Sign-Off',
+        checklist: [
+          { label: 'Official Email Thread Logged', done: true },
+          { label: 'Signed Agreement / PO Attached', done: true },
+          { label: 'Scope Brief / BOQ Verified', done: true },
+          { label: 'Site Access / Permits Ready', done: false }
+        ],
+        createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
+        updatedAt: new Date().toISOString()
       },
       {
-        id: 'TICK-102',
-        title: 'Network Switch BOQ & Tech Review',
+        id: 'BIZ-102',
+        title: 'Switchgear BOQ & Technical Feasibility Review',
+        client: 'BGC Corporate Plaza',
         sourceDept: 'SALES',
         targetDept: 'TECH',
         coordinator: 'TC',
         priority: 'P2',
         columnId: 'INTAKE',
-        description: 'Tech Coordinator verifying scope feasibility and resource availability.',
+        description: 'Reviewing electrical schematic and confirming lead engineer availability for 24h GANTT submission.',
         isBlocked: false,
         blockerReason: '',
-        createdAt: new Date().toISOString()
+        checklist: [
+          { label: 'Official Email Thread Logged', done: true },
+          { label: 'Signed Agreement / PO Attached', done: true },
+          { label: 'Scope Brief / BOQ Verified', done: false },
+          { label: 'Site Access / Permits Ready', done: false }
+        ],
+        createdAt: new Date(Date.now() - 3600000 * 3).toISOString(),
+        updatedAt: new Date().toISOString()
       },
       {
-        id: 'TICK-103',
-        title: 'Milestone 2 RFB & Deposit Billing',
+        id: 'BIZ-103',
+        title: 'Milestone 2 COCA & Deposit Billing (RFB)',
+        client: 'Ortigas Data Center',
         sourceDept: 'TECH',
         targetDept: 'FINANCE',
         coordinator: 'SC2',
         priority: 'P2',
         columnId: 'IN_PROGRESS',
-        description: 'COCA verified by TC. RFB submitted to Finance for client billing.',
+        description: 'Signed COCA uploaded by TC. Finance verifying PO reference for official invoice issuance.',
         isBlocked: false,
         blockerReason: '',
-        createdAt: new Date().toISOString()
+        checklist: [
+          { label: 'Official Email Thread Logged', done: true },
+          { label: 'Signed Agreement / PO Attached', done: true },
+          { label: 'Scope Brief / BOQ Verified', done: true },
+          { label: 'Site Access / Permits Ready', done: true }
+        ],
+        createdAt: new Date(Date.now() - 3600000 * 12).toISOString(),
+        updatedAt: new Date().toISOString()
       }
     ];
 
-    // STATE MANAGEMENT
+    // =========================================================================
+    // 2. APPLICATION STATE (In-Memory + Real-Time Firestore Sync)
+    // =========================================================================
     let tickets = [];
     let db = null;
-    let isFirebaseActive = false;
-    let showBlockersOnly = false;
+    let auth = null;
+    let currentUser = null;
+    let isPreviewEnv = false;
+    let canAccessFirestore = false;
+    let activeProjectId = '';
+    let activeAppId = 'mcps-bizops-hub';
+    let unsubscribeTickets = null;
+    let lastSyncTime = null;
+
+    // UI Filter & View State
+    let currentView = 'board'; // 'board' | 'list'
     let mobileActiveColumn = 'ALL';
-    
+    let filterBlockersOnly = false;
+    let standupFocusMode = false;
+    let editingChecklist = [];
+    let draggedTicketId = null;
+    let pendingConfirmCallback = null;
+
     // Standup Timer State
-    let standupTimerInterval = null;
     let standupSeconds = 600;
+    let standupInterval = null;
     let isTimerRunning = false;
 
-    // --- INITIALIZATION (AUTOMATIC MULTI-USER SYNC ENGINE) ---
-    window.addEventListener('DOMContentLoaded', () => {
-      initDatabase();
-    });
+    // =========================================================================
+    // 3. FIREBASE INITIALIZATION & LIVE SYNC ENGINE
+    // =========================================================================
+    async function initCloudEngine() {
+      updateSyncUI('connecting', 'Connecting...');
 
-    function initDatabase() {
-      // Step 1: ALWAYS load local storage first so UI renders immediately and user data is never lost
-      const localData = localStorage.getItem('bizops_local_tickets');
-      if (localData) {
-        try {
-          tickets = JSON.parse(localData);
-        } catch(e) {
-          tickets = INITIAL_TICKETS;
-          saveLocal();
-        }
-      } else {
-        tickets = INITIAL_TICKETS;
-        saveLocal();
-      }
-      renderBoard();
-
-      // Step 2: Use HARDCODED_FIREBASE_CONFIG as primary config for all computers
-      let configObj = null;
-      if (HARDCODED_FIREBASE_CONFIG && HARDCODED_FIREBASE_CONFIG.apiKey && HARDCODED_FIREBASE_CONFIG.apiKey !== "AIzaSyDhTZGA6KV8HaYaTQYDh96B4Od1kmIfDUY") {
-        configObj = HARDCODED_FIREBASE_CONFIG;
-      } else {
-        const savedConfig = localStorage.getItem('bizops_firebase_config');
-        if (savedConfig) {
-          try {
-            configObj = parseConfigFlexible(savedConfig);
-          } catch (err) {
-            console.warn('Saved config parse error:', err);
-          }
-        }
-      }
-
-      // Step 3: Connect to Firebase Cloud automatically for all team members
-      if (configObj) {
-        try {
-          if (!firebase.apps.length) {
-            firebase.initializeApp(configObj);
-          }
-          db = firebase.firestore();
-          isFirebaseActive = true;
-          updateSyncBadge(true);
-          listenToFirestore();
-        } catch (err) {
-          console.warn('Firebase init error, using LocalStorage fallback:', err);
-          updateSyncBadge(false);
-        }
-      } else {
-        updateSyncBadge(false);
-      }
-    }
-
-    function listenToFirestore() {
-      if (!db) return;
-      db.collection('tickets').onSnapshot(snapshot => {
-        if (!snapshot.empty) {
-          // Cloud database has documents: pull down and update local cache & UI
-          const cloudTickets = [];
-          snapshot.forEach(doc => {
-            cloudTickets.push({ id: doc.id, ...doc.data() });
-          });
-          tickets = cloudTickets;
-          saveLocal();
-          renderBoard();
-        } else if (tickets.length > 0) {
-          // Cloud database is empty (e.g., newly created project): push local tickets up to populate cloud
-          tickets.forEach(t => {
-            db.collection('tickets').doc(t.id).set(t);
-          });
-        }
-      }, err => {
-        console.error("Firestore listener error:", err);
-        if (err.code === 'permission-denied') {
-          alert("Firebase Permission Denied!\n\nFirestore Security Rules are currently blocking reads/writes. Please go to your Firebase Console -> Firestore -> Rules and set:\n\nallow read, write: if true;");
-        }
-      });
-    }
-
-    function saveLocal() {
-      localStorage.setItem('bizops_local_tickets', JSON.stringify(tickets));
-    }
-
-    async function persistTicket(ticket) {
-      // Step A: Immediately save locally & render (Guarantees zero ticket loss)
-      const idx = tickets.findIndex(t => t.id === ticket.id);
-      if (idx >= 0) tickets[idx] = ticket;
-      else tickets.push(ticket);
-
-      saveLocal();
-      renderBoard();
-
-      // Step B: Send copy to Cloud Database so all team members see it instantly
-      if (isFirebaseActive && db) {
-        try {
-          await db.collection('tickets').doc(ticket.id).set(ticket);
-        } catch (err) {
-          console.error("Cloud write error:", err);
-          alert("Note: Saved locally on your device, but Cloud Sync failed: " + err.message);
-        }
-      }
-    }
-
-    async function deleteTicket(id) {
-      if (confirm("Are you sure you want to delete this ticket?")) {
-        tickets = tickets.filter(t => t.id !== id);
-        saveLocal();
-        renderBoard();
-
-        if (isFirebaseActive && db) {
-          try {
-            await db.collection('tickets').doc(id).delete();
-          } catch(err) {
-            console.error("Cloud delete error:", err);
-          }
-        }
-      }
-    }
-
-    // ROBUST CONFIG PARSER (Accepts JS literal, JSON, or const declaration)
-    function parseConfigFlexible(rawText) {
-      if (!rawText) throw new Error("Config text is empty");
-      let text = rawText.trim();
-      text = text.replace(/^(const|let|var)\s+\w+\s*=\s*/i, '');
-      text = text.replace(/;$/, '');
       try {
-        return JSON.parse(text);
-      } catch (e1) {
-        try {
-          let cleaned = text
-            .replace(/([{,]\s*)([a-zA-Z0-9_$]+)\s*:/g, '$1"$2":')
-            .replace(/'/g, '"');
-          return JSON.parse(cleaned);
-        } catch (e2) {
-          return new Function('return ' + text)();
+        // Detect whether running inside hosted preview sandbox or live GitHub Pages
+        let firebaseConfig;
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          isPreviewEnv = true;
+          firebaseConfig = JSON.parse(__firebase_config);
+          activeAppId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        } else {
+          isPreviewEnv = false;
+          firebaseConfig = MCPS_FIREBASE_CONFIG;
+          activeAppId = 'mcps-bizops-hub';
         }
+
+        activeProjectId = firebaseConfig.projectId || 'unknown';
+        document.getElementById('diag-project').textContent = activeProjectId;
+        document.getElementById('diag-env').textContent = isPreviewEnv ? 'Interactive Preview' : 'Live Production Web';
+
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Rule 3: Always authenticate BEFORE starting Firestore queries
+        if (isPreviewEnv) {
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+          canAccessFirestore = Boolean(currentUser);
+        } else {
+          // On user's external GitHub Pages site: attempt anonymous auth first,
+          // gracefully fallback to open Firestore access if Anonymous Auth is disabled in Firebase Console.
+          try {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          } catch (authErr) {
+            console.info('Anonymous auth not enabled on external project; proceeding with public Firestore rules.', authErr.code);
+          }
+          canAccessFirestore = true;
+        }
+
+        onAuthStateChanged(auth, (user) => {
+          if (user) currentUser = user;
+        });
+
+        startRealtimeListener();
+      } catch (err) {
+        console.error('Firebase initialization failed:', err);
+        handleCloudError(err);
       }
     }
 
-    function updateSyncBadge(isCloud) {
-      const badge = document.getElementById('sync-badge');
-      if (isCloud) {
-        badge.className = 'px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1';
-        badge.innerHTML = '<i class="fa-solid fa-cloud text-[10px]"></i> Live Cloud Sync';
+    function getTicketsCollectionRef() {
+      // Strictly adheres to /artifacts/{appId}/public/data/tickets
+      return collection(db, 'artifacts', activeAppId, 'public', 'data', 'tickets');
+    }
+
+    function startRealtimeListener() {
+      if (!db) return;
+      if (isPreviewEnv && !currentUser) return;
+      if (!canAccessFirestore) return;
+
+      if (unsubscribeTickets) unsubscribeTickets();
+
+      const colRef = getTicketsCollectionRef();
+
+      // Rule 2: Simple collection query with zero compound indexes; sort/filter in JS memory
+      unsubscribeTickets = onSnapshot(
+        colRef,
+        (snapshot) => {
+          const synced = [];
+          snapshot.forEach((docSnap) => {
+            synced.push({ id: docSnap.id, ...docSnap.data() });
+          });
+
+          // Sort newest updated first in memory
+          synced.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+
+          tickets = synced;
+          lastSyncTime = new Date();
+          hideCloudErrorBanner();
+          updateSyncUI('live', 'Live Cloud Sync');
+          document.getElementById('diag-last-sync').textContent = lastSyncTime.toLocaleTimeString();
+          renderApp();
+        },
+        (err) => {
+          console.error('Firestore onSnapshot error:', err);
+          handleCloudError(err);
+        }
+      );
+    }
+
+    async function saveTicketToCloud(ticket) {
+      // Optimistic in-memory update so UI feels instant
+      const idx = tickets.findIndex((t) => t.id === ticket.id);
+      if (idx >= 0) tickets[idx] = ticket;
+      else tickets.unshift(ticket);
+      renderApp();
+
+      if (!db || (isPreviewEnv && !currentUser) || !canAccessFirestore) {
+        showToast('Saved in session memory (Cloud offline). Check Cloud Sync.', 'warning');
+        return false;
+      }
+
+      try {
+        const docRef = doc(db, 'artifacts', activeAppId, 'public', 'data', 'tickets', ticket.id);
+        await setDoc(docRef, ticket);
+        lastSyncTime = new Date();
+        document.getElementById('diag-last-sync').textContent = lastSyncTime.toLocaleTimeString();
+        return true;
+      } catch (err) {
+        console.error('Cloud write failed:', err);
+        handleCloudError(err);
+        showToast('Cloud write blocked! Open "Cloud Sync" to fix Firestore Rules.', 'error');
+        return false;
+      }
+    }
+
+    async function deleteTicketFromCloud(ticketId) {
+      tickets = tickets.filter((t) => t.id !== ticketId);
+      renderApp();
+
+      if (!db || (isPreviewEnv && !currentUser) || !canAccessFirestore) return;
+
+      try {
+        const docRef = doc(db, 'artifacts', activeAppId, 'public', 'data', 'tickets', ticketId);
+        await deleteDoc(docRef);
+        showToast(`Ticket ${ticketId} deleted across all devices.`, 'info');
+      } catch (err) {
+        console.error('Cloud delete failed:', err);
+        handleCloudError(err);
+        showToast('Failed to delete from cloud. Check Firestore Rules.', 'error');
+      }
+    }
+
+    async function runCloudSelfTest() {
+      const output = document.getElementById('selftest-output');
+      const btn = document.getElementById('btn-run-selftest');
+      output.classList.remove('hidden');
+      output.className = 'p-3 rounded-xl border text-[11px] leading-relaxed font-mono bg-slate-950 border-slate-700 text-slate-300';
+      output.textContent = 'Running live read/write test against Firestore...';
+      btn.disabled = true;
+
+      if (!db || (isPreviewEnv && !currentUser)) {
+        output.className = 'p-3 rounded-xl border text-[11px] leading-relaxed font-mono bg-red-950/50 border-red-500/40 text-red-200';
+        output.textContent = 'FAIL: Firebase client is not authenticated or initialized.';
+        btn.disabled = false;
+        return;
+      }
+
+      try {
+        const pingId = '_ping_' + Date.now();
+        const pingRef = doc(db, 'artifacts', activeAppId, 'public', 'data', 'tickets', pingId);
+        await setDoc(pingRef, {
+          id: pingId,
+          title: 'Connection Test Ping',
+          columnId: 'BACKLOG',
+          sourceDept: 'ADMIN',
+          targetDept: 'ADMIN',
+          coordinator: 'SC1',
+          priority: 'P3',
+          createdAt: new Date().toISOString()
+        });
+        await deleteDoc(pingRef);
+
+        output.className = 'p-3 rounded-xl border text-[11px] leading-relaxed font-mono bg-emerald-950/50 border-emerald-500/40 text-emerald-300';
+        output.innerHTML = '✓ PASS: Live Read &amp; Write succeeded!<br>Your multi-computer cloud sync is 100% online and working.';
+        hideCloudErrorBanner();
+        updateSyncUI('live', 'Live Cloud Sync');
+      } catch (err) {
+        output.className = 'p-3 rounded-xl border text-[11px] leading-relaxed font-mono bg-red-950/50 border-red-500/40 text-red-200';
+        let hint = err.message || 'Unknown error';
+        if (err.code === 'permission-denied') {
+          hint = 'PERMISSION DENIED: Your Firebase Test Mode rules have likely expired (30-day limit). Click "Copy Rules" below and publish them in Firebase Console → Firestore → Rules.';
+        } else if (err.code === 'not-found' || err.code === 'failed-precondition') {
+          hint = 'DATABASE NOT FOUND: Please go to Firebase Console → Firestore Database and click "Create database" in Native mode.';
+        }
+        output.textContent = `✕ FAIL (${err.code || 'error'}): ${hint}`;
+        handleCloudError(err);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function handleCloudError(err) {
+      updateSyncUI('error', 'Sync Error');
+      const banner = document.getElementById('cloud-error-banner');
+      const text = document.getElementById('cloud-error-text');
+      banner.classList.remove('hidden');
+
+      if (err && err.code === 'permission-denied') {
+        text.textContent = 'Firebase Permission Denied (Test Mode rules likely expired). Click "Fix Cloud Sync" to copy the updated rules.';
       } else {
-        badge.className = 'px-2 py-0.5 text-xs font-medium rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1';
-        badge.innerHTML = '<i class="fa-solid fa-hard-drive text-[10px]"></i> Local Mode';
+        text.textContent = `Cloud sync issue (${err?.code || 'offline'}). Click "Fix Cloud Sync" to run diagnostics.`;
       }
     }
 
-    // --- RENDER KANBAN BOARD ---
-    function renderBoard() {
-      const container = document.getElementById('board-container');
-      const searchQuery = document.getElementById('search-input').value.toLowerCase();
-      const deptFilter = document.getElementById('filter-dept').value;
-      const coordFilter = document.getElementById('filter-coord').value;
+    function hideCloudErrorBanner() {
+      document.getElementById('cloud-error-banner').classList.add('hidden');
+    }
 
-      // Filter tickets
-      const filtered = tickets.filter(t => {
-        const matchesSearch = t.title.toLowerCase().includes(searchQuery) || 
-                              t.description.toLowerCase().includes(searchQuery) ||
-                              t.id.toLowerCase().includes(searchQuery);
-        const matchesDept = deptFilter === 'ALL' || t.sourceDept === deptFilter || t.targetDept === deptFilter;
-        const matchesCoord = coordFilter === 'ALL' || t.coordinator === coordFilter;
-        const matchesBlocker = !showBlockersOnly || t.isBlocked;
-        return matchesSearch && matchesDept && matchesCoord && matchesBlocker;
+    function updateSyncUI(state, label) {
+      const btn = document.getElementById('btn-sync-status');
+      const dot = document.getElementById('sync-dot');
+      const text = document.getElementById('sync-label');
+      const diagStatus = document.getElementById('diag-status');
+
+      text.textContent = label;
+      if (state === 'live') {
+        btn.className = 'group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+        diagStatus.className = 'font-bold mt-1 block text-emerald-400';
+        diagStatus.textContent = '● Live & Connected';
+      } else if (state === 'error') {
+        btn.className = 'group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-red-500/20 text-red-300 border-red-500/40 hover:bg-red-500/30';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-red-400 animate-ping';
+        diagStatus.className = 'font-bold mt-1 block text-red-400';
+        diagStatus.textContent = '✕ Blocked / Offline';
+      } else {
+        btn.className = 'group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+        diagStatus.className = 'font-bold mt-1 block text-amber-300';
+        diagStatus.textContent = '◌ Connecting...';
+      }
+    }
+
+    // =========================================================================
+    // 4. FILTERING & RENDERING ENGINE
+    // =========================================================================
+    function getFilteredTickets() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const dept = document.getElementById('filter-dept').value;
+      const coord = document.getElementById('filter-coord').value;
+      const prio = document.getElementById('filter-priority').value;
+
+      const hasAnyFilter = q !== '' || dept !== 'ALL' || coord !== 'ALL' || prio !== 'ALL' || filterBlockersOnly || standupFocusMode;
+      document.getElementById('btn-clear-filters').classList.toggle('hidden', !hasAnyFilter);
+
+      return tickets.filter((t) => {
+        if (!t || (t.id && t.id.startsWith('_ping_'))) return false;
+
+        const hay = `${t.id} ${t.title} ${t.client || ''} ${t.description || ''} ${t.blockerReason || ''}`.toLowerCase();
+        if (q && !hay.includes(q)) return false;
+        if (dept !== 'ALL' && t.sourceDept !== dept && t.targetDept !== dept) return false;
+        if (coord !== 'ALL' && t.coordinator !== coord) return false;
+        if (prio !== 'ALL' && t.priority !== prio) return false;
+        if (filterBlockersOnly && !t.isBlocked && t.columnId !== 'BLOCKED') return false;
+        if (standupFocusMode && t.priority !== 'P1' && !t.isBlocked && t.columnId !== 'BLOCKED') return false;
+        return true;
+      });
+    }
+
+    function renderStats() {
+      const validTickets = tickets.filter((t) => t && !String(t.id).startsWith('_ping_'));
+      const active = validTickets.filter((t) => t.columnId !== 'DONE').length;
+      const p1 = validTickets.filter((t) => t.priority === 'P1' && t.columnId !== 'DONE').length;
+      const blocked = validTickets.filter((t) => (t.isBlocked || t.columnId === 'BLOCKED') && t.columnId !== 'DONE').length;
+      const done = validTickets.filter((t) => t.columnId === 'DONE').length;
+
+      document.getElementById('stat-active').textContent = active;
+      document.getElementById('stat-p1').textContent = p1;
+      document.getElementById('stat-blocked').textContent = blocked;
+      document.getElementById('stat-done').textContent = done;
+    }
+
+    function renderMobileColumnTabs(filtered) {
+      const container = document.getElementById('mobile-col-tabs');
+      if (currentView === 'list') {
+        container.classList.add('hidden');
+        return;
+      }
+      container.classList.remove('hidden');
+
+      const allActive = mobileActiveColumn === 'ALL';
+      let html = `
+        <button type="button" data-mob-col="ALL"
+          class="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition shrink-0 ${allActive ? 'bg-brand-600 text-white shadow' : 'bg-surface-900 text-slate-300 border border-slate-800'}">
+          All (${filtered.length})
+        </button>
+      `;
+
+      COLUMNS.forEach((col) => {
+        const count = filtered.filter((t) => t.columnId === col.id).length;
+        const active = mobileActiveColumn === col.id;
+        html += `
+          <button type="button" data-mob-col="${col.id}"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition shrink-0 flex items-center gap-1.5 ${active ? 'bg-brand-600 text-white shadow' : 'bg-surface-900 text-slate-300 border border-slate-800'}">
+            <span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : col.dot}"></span>
+            ${col.short} (${count})
+          </button>
+        `;
       });
 
+      container.innerHTML = html;
+    }
+
+    function renderBoard(filtered) {
+      const container = document.getElementById('board-container');
       container.innerHTML = '';
 
-      COLUMNS.forEach(col => {
-        const colTickets = filtered.filter(t => t.columnId === col.id);
-        const isHiddenMobile = mobileActiveColumn !== 'ALL' && mobileActiveColumn !== col.id;
+      COLUMNS.forEach((col) => {
+        const colTickets = filtered.filter((t) => t.columnId === col.id);
+        const hiddenOnMobile = mobileActiveColumn !== 'ALL' && mobileActiveColumn !== col.id;
 
         const colEl = document.createElement('div');
-        colEl.className = `flex-1 min-w-[280px] md:min-w-0 bg-slate-800/60 rounded-xl border ${col.color} p-3 flex flex-col snap-column ${isHiddenMobile ? 'hidden md:flex' : 'flex'}`;
-        colEl.setAttribute('ondragover', 'allowDrop(event)');
-        colEl.setAttribute('ondrop', `handleDrop(event, '${col.id}')`);
+        colEl.dataset.columnId = col.id;
+        colEl.className = `kanban-col flex-1 min-w-[84vw] sm:min-w-[310px] xl:min-w-0 bg-surface-900/75 rounded-2xl border ${col.accent} p-3 flex flex-col snap-column transition-colors ${hiddenOnMobile ? 'hidden xl:flex' : 'flex'}`;
 
         colEl.innerHTML = `
-          <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700">
-            <h2 class="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
-              ${col.title}
-            </h2>
-            <span class="${col.badgeBg} text-white px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-              ${colTickets.length}
-            </span>
+          <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800/90">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full ${col.dot} shrink-0"></span>
+              <h2 class="text-[11px] font-bold text-slate-200 uppercase tracking-wider truncate">${col.title}</h2>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="${col.badge} px-2 py-0.5 rounded-full text-[10px] font-bold font-mono">${colTickets.length}</span>
+              <button type="button" data-quick-add="${col.id}" title="Add request to ${col.title}"
+                class="w-6 h-6 rounded-lg bg-surface-800 hover:bg-surface-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+              </button>
+            </div>
           </div>
-          <div class="flex-1 space-y-2 overflow-y-auto pr-1">
+
+          <div class="flex-1 space-y-2.5 overflow-y-auto pr-0.5 min-h-[160px]">
             ${colTickets.length === 0 ? `
-              <div class="h-24 border border-dashed border-slate-700/60 rounded-lg flex items-center justify-center text-[11px] text-slate-500">
-                No requests
+              <div class="h-28 border border-dashed border-slate-800 rounded-xl flex flex-col items-center justify-center text-[11px] text-slate-500 gap-1.5 p-3 text-center">
+                <i class="fa-regular fa-folder-open text-slate-600 text-sm"></i>
+                <span>No requests here</span>
               </div>
-            ` : colTickets.map(t => renderCardHtml(t)).join('')}
+            ` : colTickets.map(renderCardHTML).join('')}
           </div>
         `;
+
+        // Drag & Drop Listeners on Column
+        colEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          colEl.classList.add('column-drag-over');
+        });
+        colEl.addEventListener('dragleave', () => {
+          colEl.classList.remove('column-drag-over');
+        });
+        colEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          colEl.classList.remove('column-drag-over');
+          const id = e.dataTransfer.getData('text/plain') || draggedTicketId;
+          if (id) moveTicketToStage(id, col.id);
+        });
+
         container.appendChild(colEl);
       });
     }
 
-    function renderCardHtml(t) {
-      const priorityClass = t.priority === 'P1' ? 'bg-red-500/20 text-red-300 border-red-500/40' :
-                            t.priority === 'P2' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' :
-                            'bg-blue-500/20 text-blue-300 border-blue-500/40';
+    function renderCardHTML(t) {
+      const prioBorder = t.priority === 'P1' ? 'border-l-red-500' : t.priority === 'P2' ? 'border-l-amber-400' : 'border-l-blue-400';
+      const prioBadge = t.priority === 'P1'
+        ? 'bg-red-500/15 text-red-300 border-red-500/35'
+        : t.priority === 'P2'
+          ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+          : 'bg-blue-500/15 text-blue-300 border-blue-500/35';
+
+      const srcStyle = DEPT_STYLES[t.sourceDept] || 'bg-slate-800 text-slate-300 border-slate-700';
+      const tgtStyle = DEPT_STYLES[t.targetDept] || 'bg-slate-800 text-slate-300 border-slate-700';
+
+      const checklist = Array.isArray(t.checklist) ? t.checklist : [];
+      const doneCount = checklist.filter((c) => c.done).length;
+      const hasChecklist = checklist.length > 0;
 
       return `
-        <div id="${t.id}" draggable="true" ondragstart="handleDragStart(event, '${t.id}')"
-          class="bg-slate-900 p-3 rounded-xl border ${t.isBlocked ? 'border-red-500/80 bg-red-950/10' : 'border-slate-700'} shadow-sm hover:border-slate-500 transition space-y-2 cursor-grab active:cursor-grabbing">
-          
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-mono text-slate-400">${t.id}</span>
+        <article draggable="true" data-ticket-card="${escapeHtml(t.id)}"
+          class="bg-surface-950/95 p-3 rounded-xl border ${t.isBlocked ? 'border-red-500/60 bg-red-950/15' : 'border-slate-800'} border-l-[3px] ${prioBorder} shadow-sm hover:border-slate-600 transition-all space-y-2.5 cursor-grab active:cursor-grabbing group">
+
+          <!-- Top Meta Row -->
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-mono text-slate-400 font-medium">${escapeHtml(t.id)}</span>
             <div class="flex items-center gap-1">
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${priorityClass}">
-                ${t.priority}
-              </span>
-              <span class="px-1.5 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px] font-semibold border border-slate-700">
-                ${t.coordinator}
-              </span>
+              <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${prioBadge}">${escapeHtml(t.priority)}</span>
+              <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-surface-800 text-slate-200 border border-slate-700">${escapeHtml(t.coordinator)}</span>
             </div>
           </div>
 
-          <h3 class="text-xs font-bold text-white leading-snug">${escapeHtml(t.title)}</h3>
-
-          <div class="flex items-center gap-1.5 text-[10px]">
-            <span class="px-1.5 py-0.5 bg-indigo-950 text-indigo-300 rounded font-medium border border-indigo-800/40">
-              ${t.sourceDept}
-            </span>
-            <i class="fa-solid fa-arrow-right text-[8px] text-slate-500"></i>
-            <span class="px-1.5 py-0.5 bg-purple-950 text-purple-300 rounded font-medium border border-purple-800/40">
-              ${t.targetDept}
-            </span>
+          <!-- Title & Client -->
+          <div>
+            <h3 class="text-xs font-bold text-slate-100 leading-snug group-hover:text-white">${escapeHtml(t.title)}</h3>
+            ${t.client ? `<p class="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1"><i class="fa-regular fa-building text-[9px] text-slate-500"></i> ${escapeHtml(t.client)}</p>` : ''}
           </div>
 
-          ${t.description ? `<p class="text-[11px] text-slate-400 line-clamp-2">${escapeHtml(t.description)}</p>` : ''}
+          <!-- Department Handoff Pills -->
+          <div class="flex items-center gap-1.5 text-[10px]">
+            <span class="px-1.5 py-0.5 rounded-md font-semibold border ${srcStyle}">${escapeHtml(t.sourceDept)}</span>
+            <i class="fa-solid fa-arrow-right text-[9px] text-slate-500"></i>
+            <span class="px-1.5 py-0.5 rounded-md font-semibold border ${tgtStyle}">${escapeHtml(t.targetDept)}</span>
+          </div>
 
-          ${t.isBlocked ? `
-            <div class="p-1.5 bg-red-950/50 border border-red-500/30 rounded text-[10px] text-red-300 flex items-center gap-1">
-              <i class="fa-solid fa-triangle-exclamation text-red-400"></i>
-              <span class="truncate">${escapeHtml(t.blockerReason || 'Blocked')}</span>
+          ${t.description ? `<p class="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">${escapeHtml(t.description)}</p>` : ''}
+
+          <!-- Checklist Progress Pill -->
+          ${hasChecklist ? `
+            <div class="flex items-center gap-2">
+              <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${doneCount === checklist.length ? 'bg-emerald-400' : 'bg-sky-400'} transition-all" style="width: ${Math.round((doneCount / checklist.length) * 100)}%"></div>
+              </div>
+              <span class="text-[10px] font-mono ${doneCount === checklist.length ? 'text-emerald-400' : 'text-slate-400'}">${doneCount}/${checklist.length}</span>
             </div>
           ` : ''}
 
-          <!-- Card Actions (Touch & Mobile friendly) -->
-          <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
-            <button onclick="openMoveModal('${t.id}')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[10px] font-medium border border-slate-700 flex items-center gap-1">
-              <i class="fa-solid fa-arrows-up-down-left-right text-[9px]"></i> Move
+          <!-- Active Blocker Alert -->
+          ${t.isBlocked ? `
+            <div class="px-2 py-1.5 bg-red-950/60 border border-red-500/35 rounded-lg text-[10px] text-red-200 flex items-center gap-1.5">
+              <i class="fa-solid fa-triangle-exclamation text-red-400 shrink-0"></i>
+              <span class="truncate font-medium">${escapeHtml(t.blockerReason || 'Flagged as Blocked')}</span>
+            </div>
+          ` : ''}
+
+          <!-- Bottom Actions -->
+          <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+            <button type="button" data-action="move" data-id="${escapeHtml(t.id)}"
+              class="px-2.5 py-1 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-lg text-[10px] font-semibold border border-slate-700/80 flex items-center gap-1 transition">
+              <i class="fa-solid fa-arrows-left-right text-[9px] text-brand-400"></i> Move
             </button>
             <div class="flex items-center gap-1">
-              <button onclick="openEditTicketModal('${t.id}')" class="p-1 text-slate-400 hover:text-white rounded">
+              <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" title="Edit Ticket"
+                class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition">
                 <i class="fa-solid fa-pen-to-square text-xs"></i>
               </button>
-              <button onclick="deleteTicket('${t.id}')" class="p-1 text-slate-400 hover:text-red-400 rounded">
-                <i class="fa-solid fa-trash text-xs"></i>
+              <button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" title="Delete Ticket"
+                class="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-950/40 rounded-lg transition">
+                <i class="fa-solid fa-trash-can text-xs"></i>
               </button>
             </div>
           </div>
-
-        </div>
+        </article>
       `;
     }
 
-    // DRAG AND DROP HANDLERS
-    function allowDrop(e) { e.preventDefault(); }
-    function handleDragStart(e, id) { e.dataTransfer.setData('text/plain', id); }
-    function handleDrop(e, columnId) {
-      e.preventDefault();
-      const id = e.dataTransfer.getData('text/plain');
-      const ticket = tickets.find(t => t.id === id);
-      if (ticket) {
-        ticket.columnId = columnId;
-        persistTicket(ticket);
+    function renderListView(filtered) {
+      const tbody = document.getElementById('list-tbody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="py-12 text-center text-slate-500">
+              <i class="fa-regular fa-folder-open text-xl mb-2 block"></i>
+              No matching requests found.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((t) => {
+        const prioBadge = t.priority === 'P1'
+          ? 'bg-red-500/15 text-red-300 border-red-500/35'
+          : t.priority === 'P2'
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+            : 'bg-blue-500/15 text-blue-300 border-blue-500/35';
+
+        const srcStyle = DEPT_STYLES[t.sourceDept] || 'bg-slate-800 text-slate-300 border-slate-700';
+        const tgtStyle = DEPT_STYLES[t.targetDept] || 'bg-slate-800 text-slate-300 border-slate-700';
+
+        return `
+          <tr class="hover:bg-surface-850/70 transition">
+            <td class="py-3 px-4 whitespace-nowrap">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-slate-400 text-[11px]">${escapeHtml(t.id)}</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${prioBadge}">${escapeHtml(t.priority)}</span>
+              </div>
+            </td>
+            <td class="py-3 px-4 max-w-xs">
+              <div class="font-bold text-slate-100 truncate">${escapeHtml(t.title)}</div>
+              <div class="text-[11px] text-slate-400 truncate">
+                ${t.client ? `${escapeHtml(t.client)} • ` : ''}${t.isBlocked ? `<span class="text-red-400 font-semibold">⚠ ${escapeHtml(t.blockerReason || 'Blocked')}</span>` : escapeHtml(t.description || '—')}
+              </div>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap">
+              <div class="inline-flex items-center gap-1.5 text-[10px]">
+                <span class="px-1.5 py-0.5 rounded font-semibold border ${srcStyle}">${escapeHtml(t.sourceDept)}</span>
+                <i class="fa-solid fa-arrow-right text-[9px] text-slate-500"></i>
+                <span class="px-1.5 py-0.5 rounded font-semibold border ${tgtStyle}">${escapeHtml(t.targetDept)}</span>
+              </div>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-md bg-surface-800 border border-slate-700 font-semibold text-[11px]">${escapeHtml(t.coordinator)}</span>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap">
+              <select data-inline-stage="${escapeHtml(t.id)}"
+                class="bg-surface-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-brand-500">
+                ${COLUMNS.map((c) => `<option value="${c.id}" ${t.columnId === c.id ? 'selected' : ''}>${c.title}</option>`).join('')}
+              </select>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap text-right">
+              <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition">
+                <i class="fa-solid fa-pen-to-square"></i>
+              </button>
+              <button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-950/40 rounded-lg transition">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderApp() {
+      renderStats();
+      const filtered = getFilteredTickets();
+      renderMobileColumnTabs(filtered);
+
+      if (currentView === 'board') {
+        document.getElementById('kanban-view').classList.remove('hidden');
+        document.getElementById('list-view').classList.add('hidden');
+        renderBoard(filtered);
+      } else {
+        document.getElementById('kanban-view').classList.add('hidden');
+        document.getElementById('list-view').classList.remove('hidden');
+        renderListView(filtered);
       }
     }
 
-    // MOBILE TAP-TO-MOVE MODAL
-    function openMoveModal(ticketId) {
-      const ticket = tickets.find(t => t.id === ticketId);
-      if (!ticket) return;
-      document.getElementById('move-ticket-id').value = ticketId;
-      const optionsContainer = document.getElementById('move-modal-options');
-      
-      optionsContainer.innerHTML = COLUMNS.map(col => `
-        <button onclick="executeMoveTicket('${col.id}')" 
-          class="w-full text-left p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between ${ticket.columnId === col.id ? 'bg-brand-900/40 border-brand-500 text-brand-300' : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-700'}">
-          <span>${col.title}</span>
-          ${ticket.columnId === col.id ? '<i class="fa-solid fa-check text-brand-400"></i>' : ''}
-        </button>
+    // =========================================================================
+    // 5. TICKET ACTIONS & MODAL HANDLERS
+    // =========================================================================
+    async function moveTicketToStage(ticketId, newColumnId) {
+      const ticket = tickets.find((t) => t.id === ticketId);
+      if (!ticket || ticket.columnId === newColumnId) return;
+
+      const updated = {
+        ...ticket,
+        columnId: newColumnId,
+        isBlocked: newColumnId === 'BLOCKED' ? true : (newColumnId === 'DONE' ? false : ticket.isBlocked),
+        updatedAt: new Date().toISOString()
+      };
+      await saveTicketToCloud(updated);
+      const col = COLUMNS.find((c) => c.id === newColumnId);
+      showToast(`Moved ${ticket.id} → ${col ? col.short : newColumnId}`, 'success');
+    }
+
+    function openTicketModal(ticketId = null, defaultStage = 'INTAKE') {
+      const form = document.getElementById('ticket-form');
+      form.reset();
+
+      if (ticketId) {
+        const t = tickets.find((x) => x.id === ticketId);
+        if (!t) return;
+        document.getElementById('ticket-id').value = t.id;
+        document.getElementById('modal-title').innerHTML = `<i class="fa-solid fa-pen-to-square text-brand-400"></i> Edit Request <span class="font-mono text-xs text-slate-400">${escapeHtml(t.id)}</span>`;
+        document.getElementById('form-title').value = t.title || '';
+        document.getElementById('form-client').value = t.client || '';
+        document.getElementById('form-source-dept').value = t.sourceDept || 'SALES';
+        document.getElementById('form-target-dept').value = t.targetDept || 'TECH';
+        document.getElementById('form-stage').value = t.columnId || 'INTAKE';
+        document.getElementById('form-coordinator').value = t.coordinator || 'SC1';
+        document.getElementById('form-priority').value = t.priority || 'P2';
+        document.getElementById('form-description').value = t.description || '';
+        document.getElementById('form-is-blocked').checked = Boolean(t.isBlocked);
+        document.getElementById('form-blocker-reason').value = t.blockerReason || '';
+        editingChecklist = Array.isArray(t.checklist) && t.checklist.length > 0
+          ? t.checklist.map((c) => ({ ...c }))
+          : DEFAULT_CHECKLIST.map((c) => ({ ...c }));
+      } else {
+        document.getElementById('ticket-id').value = '';
+        document.getElementById('modal-title').innerHTML = '<i class="fa-solid fa-square-plus text-brand-400"></i> New BizOps Request';
+        document.getElementById('form-stage').value = defaultStage;
+        document.getElementById('form-is-blocked').checked = defaultStage === 'BLOCKED';
+        editingChecklist = DEFAULT_CHECKLIST.map((c) => ({ ...c }));
+      }
+
+      toggleBlockerField(document.getElementById('form-is-blocked').checked);
+      renderFormChecklist();
+      document.getElementById('ticket-modal').classList.remove('hidden');
+      document.getElementById('form-title').focus();
+    }
+
+    function renderFormChecklist() {
+      const box = document.getElementById('form-checklist-items');
+      box.innerHTML = editingChecklist.map((item, idx) => `
+        <label class="flex items-center gap-2 p-2 rounded-lg bg-surface-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+          <input type="checkbox" data-check-idx="${idx}" ${item.done ? 'checked' : ''} class="w-3.5 h-3.5 accent-brand-500 rounded cursor-pointer">
+          <span class="text-[11px] ${item.done ? 'text-slate-400 line-through' : 'text-slate-200'}">${escapeHtml(item.label)}</span>
+        </label>
       `).join('');
-
-      document.getElementById('move-modal').classList.remove('hidden');
     }
 
-    function closeMoveModal() {
-      document.getElementById('move-modal').classList.add('hidden');
+    function toggleBlockerField(show) {
+      document.getElementById('blocker-reason-container').classList.toggle('hidden', !show);
     }
 
-    function executeMoveTicket(newColumnId) {
-      const ticketId = document.getElementById('move-ticket-id').value;
-      const ticket = tickets.find(t => t.id === ticketId);
-      if (ticket) {
-        ticket.columnId = newColumnId;
-        persistTicket(ticket);
-      }
-      closeMoveModal();
-    }
-
-    // MOBILE COLUMN NAV TAB FILTER
-    function setMobileActiveColumn(colId) {
-      mobileActiveColumn = colId;
-      document.querySelectorAll('.mob-col-tab').forEach(btn => {
-        btn.className = 'mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 border border-slate-700';
-      });
-      const activeBtn = document.getElementById(`mob-tab-${colId}`);
-      if (activeBtn) {
-        activeBtn.className = 'mob-col-tab px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-brand-600 text-white shadow';
-      }
-      renderBoard();
-    }
-
-    // NEW & EDIT TICKET MODAL HANDLERS
-    function openNewTicketModal() {
-      document.getElementById('ticket-id').value = '';
-      document.getElementById('modal-title').innerHTML = '<i class="fa-solid fa-square-plus text-brand-500"></i> New BizOps Request';
-      document.getElementById('ticket-form').reset();
-      toggleBlockerInput(false);
-      document.getElementById('ticket-modal').classList.remove('hidden');
-    }
-
-    function openEditTicketModal(id) {
-      const t = tickets.find(x => x.id === id);
-      if (!t) return;
-      document.getElementById('ticket-id').value = t.id;
-      document.getElementById('modal-title').innerHTML = '<i class="fa-solid fa-pen-to-square text-brand-500"></i> Edit BizOps Request';
-      document.getElementById('form-title').value = t.title;
-      document.getElementById('form-source-dept').value = t.sourceDept;
-      document.getElementById('form-target-dept').value = t.targetDept;
-      document.getElementById('form-coordinator').value = t.coordinator;
-      document.getElementById('form-priority').value = t.priority;
-      document.getElementById('form-description').value = t.description || '';
-      document.getElementById('form-is-blocked').checked = t.isBlocked;
-      document.getElementById('form-blocker-reason').value = t.blockerReason || '';
-      toggleBlockerInput(t.isBlocked);
-      document.getElementById('ticket-modal').classList.remove('hidden');
-    }
-
-    function closeTicketModal() {
-      document.getElementById('ticket-modal').classList.add('hidden');
-    }
-
-    function toggleBlockerInput(checked) {
-      const container = document.getElementById('blocker-reason-container');
-      if (checked) container.classList.remove('hidden');
-      else container.classList.add('hidden');
-    }
-
-    function handleTicketFormSubmit(e) {
+    async function handleTicketSubmit(e) {
       e.preventDefault();
-      const id = document.getElementById('ticket-id').value || 'TICK-' + Math.floor(100 + Math.random() * 900);
-      const existing = tickets.find(t => t.id === id);
-      
+      const existingId = document.getElementById('ticket-id').value;
+      const existing = existingId ? tickets.find((t) => t.id === existingId) : null;
+      const id = existingId || 'BIZ-' + Math.floor(1000 + Math.random() * 9000);
+      const isBlocked = document.getElementById('form-is-blocked').checked;
+      let stage = document.getElementById('form-stage').value;
+      if (!existing && isBlocked) stage = 'BLOCKED';
+
       const ticket = {
         id,
-        title: document.getElementById('form-title').value,
+        title: document.getElementById('form-title').value.trim(),
+        client: document.getElementById('form-client').value.trim(),
         sourceDept: document.getElementById('form-source-dept').value,
         targetDept: document.getElementById('form-target-dept').value,
         coordinator: document.getElementById('form-coordinator').value,
         priority: document.getElementById('form-priority').value,
-        description: document.getElementById('form-description').value,
-        isBlocked: document.getElementById('form-is-blocked').checked,
-        blockerReason: document.getElementById('form-blocker-reason').value,
-        columnId: existing ? existing.columnId : (document.getElementById('form-is-blocked').checked ? 'BLOCKED' : 'INTAKE'),
-        createdAt: existing ? existing.createdAt : new Date().toISOString()
+        columnId: stage,
+        description: document.getElementById('form-description').value.trim(),
+        isBlocked,
+        blockerReason: isBlocked ? document.getElementById('form-blocker-reason').value.trim() : '',
+        checklist: editingChecklist.map((c) => ({ ...c })),
+        createdAt: existing ? existing.createdAt : new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       };
 
-      persistTicket(ticket);
-      closeTicketModal();
+      closeModal('ticket-modal');
+      const ok = await saveTicketToCloud(ticket);
+      if (ok) {
+        showToast(existing ? `Updated ${ticket.id} across all devices.` : `Created ${ticket.id} and synced live.`, 'success');
+      }
     }
 
-    // CLOUD SYNC CONFIG HANDLERS
-    function openConfigModal() {
-      const savedConfig = localStorage.getItem('bizops_firebase_config');
-      if (savedConfig) {
-        document.getElementById('config-json-input').value = savedConfig;
+    function openMoveModal(ticketId) {
+      const t = tickets.find((x) => x.id === ticketId);
+      if (!t) return;
+      document.getElementById('move-modal-subtitle').textContent = `${t.id} • ${t.title}`;
+      const options = document.getElementById('move-modal-options');
+      options.innerHTML = COLUMNS.map((col) => {
+        const isCurrent = t.columnId === col.id;
+        return `
+          <button type="button" data-exec-move="${col.id}" data-move-ticket="${escapeHtml(t.id)}"
+            class="w-full text-left p-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${isCurrent ? 'bg-brand-600/20 border-brand-500 text-brand-300' : 'bg-surface-950 border-slate-800 text-slate-200 hover:bg-surface-800'}">
+            <span class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full ${col.dot}"></span>
+              ${col.title}
+            </span>
+            ${isCurrent ? '<i class="fa-solid fa-check text-brand-400"></i>' : '<i class="fa-solid fa-chevron-right text-[10px] text-slate-600"></i>'}
+          </button>
+        `;
+      }).join('');
+      document.getElementById('move-modal').classList.remove('hidden');
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      pendingConfirmCallback = onConfirm;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 6. STANDUP TIMER + SUBTLE SYNTH CHIME
+    // =========================================================================
+    function updateTimerUI() {
+      const mins = Math.floor(standupSeconds / 60);
+      const secs = standupSeconds % 60;
+      const display = document.getElementById('standup-timer-display');
+      const bar = document.getElementById('standup-progress-bar');
+
+      display.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      bar.style.width = `${(standupSeconds / 600) * 100}%`;
+
+      if (standupSeconds <= 120) {
+        display.className = 'px-3.5 py-2 bg-red-600/25 border border-red-500/60 rounded-xl font-mono text-xl font-bold text-red-200 min-w-[92px] text-center tracking-wider animate-pulse';
+        bar.className = 'h-full bg-red-400 transition-all duration-1000';
       } else {
-        document.getElementById('config-json-input').value = JSON.stringify(HARDCODED_FIREBASE_CONFIG, null, 2);
+        display.className = 'px-3.5 py-2 bg-indigo-600/25 border border-indigo-500/50 rounded-xl font-mono text-xl font-bold text-indigo-100 min-w-[92px] text-center tracking-wider';
+        bar.className = 'h-full bg-indigo-400 transition-all duration-1000';
       }
-      document.getElementById('config-error').classList.add('hidden');
-      document.getElementById('config-modal').classList.remove('hidden');
     }
 
-    function closeConfigModal() {
-      document.getElementById('config-modal').classList.add('hidden');
-    }
-
-    function saveFirebaseConfig() {
-      const rawText = document.getElementById('config-json-input').value;
-      const errBox = document.getElementById('config-error');
-      
+    function playSoftChime() {
       try {
-        const parsed = parseConfigFlexible(rawText);
-        if (!parsed || !parsed.apiKey || !parsed.projectId) {
-          throw new Error("Configuration snippet missing required fields (apiKey, projectId)");
-        }
-        localStorage.setItem('bizops_firebase_config', JSON.stringify(parsed));
-        errBox.classList.add('hidden');
-        closeConfigModal();
-        alert("Firebase Configuration Saved! Reloading app to connect to live database...");
-        window.location.reload();
-      } catch (err) {
-        errBox.innerText = "Error: " + err.message;
-        errBox.classList.remove('hidden');
-      }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.5);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.14);
+          osc.stop(ctx.currentTime + i * 0.14 + 0.55);
+        });
+      } catch (_) {}
     }
 
-    function clearFirebaseConfig() {
-      if (confirm("Reset to default hardcoded config?")) {
-        localStorage.removeItem('bizops_firebase_config');
-        window.location.reload();
-      }
-    }
-
-    // SOP MODAL HANDLERS
-    function openSOPModal() { document.getElementById('sop-modal').classList.remove('hidden'); }
-    function closeSOPModal() { document.getElementById('sop-modal').classList.add('hidden'); }
-
-    // STANDUP TIMER LOGIC
-    function toggleStandupMode() {
-      const banner = document.getElementById('standup-banner');
-      banner.classList.toggle('hidden');
-    }
-
-    function toggleTimer() {
-      const btn = document.getElementById('timer-btn');
+    function toggleStandupTimer() {
+      const btn = document.getElementById('btn-timer-toggle');
       if (isTimerRunning) {
-        clearInterval(standupTimerInterval);
+        clearInterval(standupInterval);
         isTimerRunning = false;
-        btn.innerText = 'Resume';
+        btn.textContent = 'Resume';
       } else {
         isTimerRunning = true;
-        btn.innerText = 'Pause';
-        standupTimerInterval = setInterval(() => {
+        btn.textContent = 'Pause';
+        standupInterval = setInterval(() => {
           if (standupSeconds > 0) {
             standupSeconds--;
-            updateTimerDisplay();
+            updateTimerUI();
           } else {
-            clearInterval(standupTimerInterval);
+            clearInterval(standupInterval);
             isTimerRunning = false;
-            alert("10-Minute Standup Time is Complete!");
+            btn.textContent = 'Start Timer';
+            playSoftChime();
+            showToast('10-Minute Daily Standup time is complete!', 'info');
           }
         }, 1000);
       }
     }
 
-    function resetTimer() {
-      clearInterval(standupTimerInterval);
+    function resetStandupTimer() {
+      clearInterval(standupInterval);
       isTimerRunning = false;
       standupSeconds = 600;
-      updateTimerDisplay();
-      document.getElementById('timer-btn').innerText = 'Start Timer';
+      document.getElementById('btn-timer-toggle').textContent = 'Start Timer';
+      updateTimerUI();
     }
 
-    function updateTimerDisplay() {
-      const mins = Math.floor(standupSeconds / 60);
-      const secs = standupSeconds % 60;
-      document.getElementById('standup-timer').innerText = 
-        `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    // =========================================================================
+    // 7. UTILITIES: TOASTS, CLIPBOARD, EXPORT, ESCAPING
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+        error: 'bg-red-950/95 border-red-500/40 text-red-200',
+        warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+        info: 'bg-surface-800/95 border-slate-700 text-slate-100'
+      };
+      const icons = {
+        success: 'fa-circle-check text-emerald-400',
+        error: 'fa-circle-exclamation text-red-400',
+        warning: 'fa-triangle-exclamation text-amber-400',
+        info: 'fa-circle-info text-sky-400'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `toast-enter pointer-events-auto flex items-center gap-2.5 px-3.5 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md ${styles[type] || styles.info}`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} shrink-0"></i><span class="leading-snug">${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        toast.style.transition = 'all 0.2s ease';
+        setTimeout(() => toast.remove(), 220);
+      }, 3600);
     }
 
-    // HELPER FUNCTIONS
-    function toggleBlockerFilter() {
-      showBlockersOnly = !showBlockersOnly;
-      const btn = document.getElementById('btn-filter-blockers');
-      if (showBlockersOnly) {
-        btn.className = 'px-2.5 py-2 bg-red-600 text-white rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition shadow';
-      } else {
-        btn.className = 'px-2.5 py-2 bg-slate-900 border border-slate-700 text-slate-300 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition';
+    function copyTextFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Copied Firestore Rules to clipboard!', 'success');
+      } catch (_) {
+        showToast('Unable to auto-copy. Please highlight and copy the code manually.', 'warning');
       }
-      renderBoard();
+      document.body.removeChild(ta);
     }
 
-    function toggleMobileMenu() {
-      document.getElementById('mobile-menu').classList.toggle('hidden');
+    function exportBackupJSON() {
+      const dataStr = JSON.stringify(tickets, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mcps-bizops-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON downloaded.', 'success');
+    }
+
+    function setViewMode(mode) {
+      currentView = mode;
+      const bDesk = document.getElementById('btn-view-board');
+      const lDesk = document.getElementById('btn-view-list');
+      const bMob = document.getElementById('btn-mob-view-board');
+      const lMob = document.getElementById('btn-mob-view-list');
+
+      if (mode === 'board') {
+        bDesk.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5';
+        lDesk.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5';
+        bMob.className = 'py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5';
+        lMob.className = 'py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5';
+      } else {
+        lDesk.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5';
+        bDesk.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5';
+        lMob.className = 'py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5';
+        bMob.className = 'py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5';
+      }
+      renderApp();
     }
 
     function escapeHtml(str) {
-      if (!str) return '';
-      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
     }
-  </script>
 
+    // =========================================================================
+    // 8. EVENT WIRING (DELEGATED & ACCESSIBLE)
+    // =========================================================================
+    function bindEvents() {
+      // Header & Drawer Triggers
+      document.getElementById('btn-new-desktop').addEventListener('click', () => openTicketModal());
+      document.getElementById('btn-new-mobile').addEventListener('click', () => openTicketModal());
+      document.getElementById('btn-mobile-menu').addEventListener('click', () => {
+        document.getElementById('mobile-drawer').classList.toggle('hidden');
+      });
+
+      const openDiag = () => {
+        document.getElementById('mobile-drawer').classList.add('hidden');
+        document.getElementById('diagnostics-modal').classList.remove('hidden');
+      };
+      document.getElementById('btn-sync-status').addEventListener('click', openDiag);
+      document.getElementById('btn-diagnostics-desktop').addEventListener('click', openDiag);
+      document.getElementById('btn-diagnostics-mobile').addEventListener('click', openDiag);
+      document.getElementById('btn-open-fix-banner').addEventListener('click', openDiag);
+
+      const openSOP = () => {
+        document.getElementById('mobile-drawer').classList.add('hidden');
+        document.getElementById('sop-modal').classList.remove('hidden');
+      };
+      document.getElementById('btn-sop-desktop').addEventListener('click', openSOP);
+      document.getElementById('btn-sop-mobile').addEventListener('click', openSOP);
+
+      const toggleStandup = () => {
+        document.getElementById('mobile-drawer').classList.add('hidden');
+        document.getElementById('standup-banner').classList.toggle('hidden');
+      };
+      document.getElementById('btn-standup-desktop').addEventListener('click', toggleStandup);
+      document.getElementById('btn-standup-mobile').addEventListener('click', toggleStandup);
+      document.getElementById('btn-standup-close').addEventListener('click', () => {
+        document.getElementById('standup-banner').classList.add('hidden');
+        standupFocusMode = false;
+        renderApp();
+      });
+
+      // Standup Timer & Focus
+      document.getElementById('btn-timer-toggle').addEventListener('click', toggleStandupTimer);
+      document.getElementById('btn-timer-reset').addEventListener('click', resetStandupTimer);
+      document.getElementById('btn-standup-focus').addEventListener('click', (e) => {
+        standupFocusMode = !standupFocusMode;
+        e.currentTarget.className = standupFocusMode
+          ? 'px-3 py-1.5 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow'
+          : 'px-3 py-1.5 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5';
+        renderApp();
+      });
+
+      // View Switchers
+      document.getElementById('btn-view-board').addEventListener('click', () => setViewMode('board'));
+      document.getElementById('btn-view-list').addEventListener('click', () => setViewMode('list'));
+      document.getElementById('btn-mob-view-board').addEventListener('click', () => {
+        setViewMode('board');
+        document.getElementById('mobile-drawer').classList.add('hidden');
+      });
+      document.getElementById('btn-mob-view-list').addEventListener('click', () => {
+        setViewMode('list');
+        document.getElementById('mobile-drawer').classList.add('hidden');
+      });
+
+      // KPI Quick Filter Clicks
+      document.getElementById('kpi-active').addEventListener('click', () => {
+        resetFilters();
+      });
+      document.getElementById('kpi-p1').addEventListener('click', () => {
+        document.getElementById('filter-priority').value =
+          document.getElementById('filter-priority').value === 'P1' ? 'ALL' : 'P1';
+        renderApp();
+      });
+      document.getElementById('kpi-blocked').addEventListener('click', toggleBlockerFilterBtn);
+      document.getElementById('kpi-done').addEventListener('click', () => {
+        mobileActiveColumn = 'DONE';
+        renderApp();
+      });
+
+      // Search & Filters
+      document.getElementById('search-input').addEventListener('input', renderApp);
+      document.getElementById('filter-dept').addEventListener('change', renderApp);
+      document.getElementById('filter-coord').addEventListener('change', renderApp);
+      document.getElementById('filter-priority').addEventListener('change', renderApp);
+      document.getElementById('btn-filter-blockers').addEventListener('click', toggleBlockerFilterBtn);
+      document.getElementById('btn-clear-filters').addEventListener('click', resetFilters);
+
+      // Mobile Column Tabs (Delegated)
+      document.getElementById('mobile-col-tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mob-col]');
+        if (!btn) return;
+        mobileActiveColumn = btn.dataset.mobCol;
+        renderApp();
+      });
+
+      // Board & List Delegated Click / Drag / Inline Stage Change
+      document.getElementById('board-container').addEventListener('click', handleWorkspaceClick);
+      document.getElementById('list-tbody').addEventListener('click', handleWorkspaceClick);
+
+      document.getElementById('board-container').addEventListener('dragstart', (e) => {
+        const card = e.target.closest('[data-ticket-card]');
+        if (!card) return;
+        draggedTicketId = card.dataset.ticketCard;
+        e.dataTransfer.setData('text/plain', draggedTicketId);
+        card.classList.add('ticket-dragging');
+      });
+      document.getElementById('board-container').addEventListener('dragend', (e) => {
+        const card = e.target.closest('[data-ticket-card]');
+        if (card) card.classList.remove('ticket-dragging');
+        draggedTicketId = null;
+      });
+
+      document.getElementById('list-tbody').addEventListener('change', (e) => {
+        const sel = e.target.closest('[data-inline-stage]');
+        if (!sel) return;
+        moveTicketToStage(sel.dataset.inlineStage, sel.value);
+      });
+
+      // Ticket Form
+      document.getElementById('ticket-form').addEventListener('submit', handleTicketSubmit);
+      document.getElementById('btn-save-ticket').addEventListener('click', () => {
+        document.getElementById('ticket-form').requestSubmit();
+      });
+      document.getElementById('form-is-blocked').addEventListener('change', (e) => {
+        toggleBlockerField(e.target.checked);
+      });
+      document.getElementById('form-checklist-items').addEventListener('change', (e) => {
+        const cb = e.target.closest('[data-check-idx]');
+        if (!cb) return;
+        const idx = Number(cb.dataset.checkIdx);
+        if (editingChecklist[idx]) {
+          editingChecklist[idx].done = cb.checked;
+          renderFormChecklist();
+        }
+      });
+
+      // Move Modal Options
+      document.getElementById('move-modal-options').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-exec-move]');
+        if (!btn) return;
+        const newCol = btn.dataset.execMove;
+        const ticketId = btn.dataset.moveTicket;
+        closeModal('move-modal');
+        moveTicketToStage(ticketId, newCol);
+      });
+
+      // Diagnostics Modal Actions
+      document.getElementById('btn-run-selftest').addEventListener('click', runCloudSelfTest);
+      document.getElementById('btn-copy-rules').addEventListener('click', () => {
+        const rulesText = document.getElementById('firestore-rules-snippet').textContent;
+        copyTextFallback(rulesText);
+      });
+      document.getElementById('btn-export-json').addEventListener('click', exportBackupJSON);
+      document.getElementById('btn-seed-demo').addEventListener('click', async () => {
+        for (const t of SAMPLE_TICKETS) {
+          await saveTicketToCloud({ ...t, updatedAt: new Date().toISOString() });
+        }
+        closeModal('diagnostics-modal');
+        showToast('Loaded 3 sample MCPS tickets into the board.', 'success');
+      });
+
+      // SOP Modal Tabs
+      document.querySelectorAll('.sop-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.sopTab;
+          document.querySelectorAll('.sop-tab').forEach((t) => {
+            t.className = 'sop-tab px-3 py-2 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap';
+          });
+          tab.className = 'sop-tab px-3 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 whitespace-nowrap';
+          document.querySelectorAll('.sop-panel').forEach((p) => p.classList.add('hidden'));
+          document.getElementById(`sop-panel-${target}`).classList.remove('hidden');
+        });
+      });
+
+      // Confirm Modal Buttons
+      document.getElementById('btn-confirm-cancel').addEventListener('click', () => {
+        pendingConfirmCallback = null;
+        closeModal('confirm-modal');
+      });
+      document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+        const cb = pendingConfirmCallback;
+        pendingConfirmCallback = null;
+        closeModal('confirm-modal');
+        if (cb) cb();
+      });
+
+      // Generic Close Buttons + Backdrop + ESC Key
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      });
+      ['ticket-modal', 'move-modal', 'diagnostics-modal', 'sop-modal', 'confirm-modal'].forEach((id) => {
+        const el = document.getElementById(id);
+        el.addEventListener('click', (e) => {
+          if (e.target === el) closeModal(id);
+        });
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          ['ticket-modal', 'move-modal', 'diagnostics-modal', 'sop-modal', 'confirm-modal'].forEach(closeModal);
+        }
+      });
+    }
+
+    function handleWorkspaceClick(e) {
+      const quickAdd = e.target.closest('[data-quick-add]');
+      if (quickAdd) {
+        openTicketModal(null, quickAdd.dataset.quickAdd);
+        return;
+      }
+
+      const actionBtn = e.target.closest('[data-action]');
+      if (!actionBtn) return;
+
+      const action = actionBtn.dataset.action;
+      const id = actionBtn.dataset.id;
+
+      if (action === 'move') openMoveModal(id);
+      else if (action === 'edit') openTicketModal(id);
+      else if (action === 'delete') {
+        openConfirmModal(
+          `Delete ${id}?`,
+          'This ticket will be permanently removed from the live board for all team members.',
+          () => deleteTicketFromCloud(id)
+        );
+      }
+    }
+
+    function toggleBlockerFilterBtn() {
+      filterBlockersOnly = !filterBlockersOnly;
+      const btn = document.getElementById('btn-filter-blockers');
+      btn.className = filterBlockersOnly
+        ? 'px-3 py-2 bg-red-600 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition shrink-0 shadow'
+        : 'px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0';
+      renderApp();
+    }
+
+    function resetFilters() {
+      document.getElementById('search-input').value = '';
+      document.getElementById('filter-dept').value = 'ALL';
+      document.getElementById('filter-coord').value = 'ALL';
+      document.getElementById('filter-priority').value = 'ALL';
+      filterBlockersOnly = false;
+      standupFocusMode = false;
+      mobileActiveColumn = 'ALL';
+      const btn = document.getElementById('btn-filter-blockers');
+      btn.className = 'px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0';
+      renderApp();
+    }
+
+    // =========================================================================
+    // 9. BOOTSTRAP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      renderApp();
+      initCloudEngine();
+    });
+  </script>
 </body>
 </html>
