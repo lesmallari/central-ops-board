@@ -43,8 +43,8 @@
 
   <header class="sticky top-0 z-30 bg-surface-900/85 backdrop-blur-xl border-b border-slate-800/90 shadow-lg">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-6">
-      <div class="flex items-center justify-between h-16 gap-2">
-        <div class="flex items-center gap-3 min-w-0">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 py-2 min-h-16">
+        <div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
           <div class="flex items-center shrink-0">
             <img id="mcps-img-logo" src="mcps-logo.png" alt="Milkyway Control & Power Services Corp."
                  class="h-8 sm:h-9 w-auto object-contain max-w-[140px] sm:max-w-[210px] rounded"
@@ -69,65 +69,61 @@
                 <path d="M48 94c26 0 44-19 44-44 0-15-8-28-19-35 8 10 10 24 5 37-6 15-21 24-37 22-12-2-22-9-28-19 3 23 17 39 35 39z" fill="url(#mcpsBlue)"/>
                 <circle cx="50" cy="50" r="11" fill="url(#mcpsCore)"/>
               </svg>
-              <div class="flex flex-col leading-none">
+              <div class="hidden sm:flex flex-col leading-none">
                 <span class="text-[11px] sm:text-xs font-extrabold tracking-wider text-blue-400 uppercase">MILKYWAY CONTROL</span>
                 <span class="text-[8px] sm:text-[9px] font-bold tracking-tight text-slate-400 uppercase mt-0.5">&amp; POWER SERVICES CORP.</span>
               </div>
             </div>
           </div>
           <div class="hidden sm:block h-7 w-px bg-slate-800"></div>
-          <div class="flex flex-col min-w-0">
-            <div class="flex items-center gap-2">
-              <h1 class="text-xs sm:text-sm font-bold text-white truncate">BizOps Hub</h1>
-              <button id="btn-sync-status" type="button"
-                class="group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
-                title="Cloud connection">
-                <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                <span id="sync-label">Connecting...</span>
-              </button>
-            </div>
-            <p class="hidden xl:block text-[11px] text-slate-400 truncate">Central Operations &amp; Inter-Departmental Tracking</p>
-          </div>
+          <h1 class="text-sm font-bold text-white shrink-0">BizOps Hub</h1>
+          <button id="btn-sync-status" type="button"
+            class="group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
+            title="Cloud connection">
+            <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="sync-label">Connecting...</span>
+          </button>
+          <p class="hidden xl:block text-[11px] text-slate-400 truncate basis-full">Central Operations &amp; Inter-Departmental Tracking</p>
         </div>
 
-        <div id="app-controls" class="hidden items-center gap-2">
+        <div id="app-controls" class="hidden items-center gap-2 shrink-0">
           <div id="session-chip" class="hidden lg:flex items-center gap-2 pr-1">
             <div class="text-right leading-tight max-w-[180px]">
               <div id="session-name" class="text-[11px] font-semibold text-white truncate"></div>
               <div id="session-email" class="text-[10px] text-slate-400 truncate"></div>
             </div>
-            <button id="btn-staff" type="button" class="needs-admin force-hidden px-2.5 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80">Staff</button>
-            <button id="btn-signout" type="button" class="px-2.5 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80" title="Sign out">
+            <button id="btn-staff" type="button" class="needs-admin force-hidden min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80">Staff</button>
+            <button id="btn-signout" type="button" class="min-h-11 min-w-11 px-3 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80" title="Sign out">
               <i class="fa-solid fa-right-from-bracket"></i>
             </button>
           </div>
           <div class="hidden lg:flex items-center gap-2">
             <div class="inline-flex bg-surface-950 p-1 rounded-xl border border-slate-800">
-              <button id="btn-view-board" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5">
+              <button id="btn-view-board" type="button" class="min-h-11 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5">
                 <i class="fa-solid fa-table-columns text-[11px]"></i> Board
               </button>
-              <button id="btn-view-list" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5">
+              <button id="btn-view-list" type="button" class="min-h-11 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5">
                 <i class="fa-solid fa-list text-[11px]"></i> List
               </button>
             </div>
-            <button id="btn-standup-desktop" type="button" class="px-3 py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+            <button id="btn-standup-desktop" type="button" class="min-h-11 px-3 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
               <i class="fa-solid fa-stopwatch"></i> Standup
             </button>
-            <button id="btn-sop-desktop" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
+            <button id="btn-sop-desktop" type="button" class="min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
               <i class="fa-solid fa-book-open text-slate-400"></i> SOP Matrix
             </button>
-            <button id="btn-diagnostics-desktop" type="button" class="px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
+            <button id="btn-diagnostics-desktop" type="button" class="min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5">
               <i class="fa-solid fa-cloud text-sky-400"></i> Cloud Sync
             </button>
-            <button id="btn-new-desktop" type="button" class="needs-write px-3.5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
+            <button id="btn-new-desktop" type="button" class="needs-write min-h-11 px-3.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
               <i class="fa-solid fa-plus"></i> New Request
             </button>
           </div>
           <div class="flex lg:hidden items-center gap-2">
-            <button id="btn-new-mobile" type="button" class="needs-write px-3 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow flex items-center gap-1.5" aria-label="New Request">
+            <button id="btn-new-mobile" type="button" class="needs-write min-h-11 min-w-11 px-3 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5" aria-label="New Request">
               <i class="fa-solid fa-plus"></i> <span class="hidden sm:inline">New</span>
             </button>
-            <button id="btn-mobile-menu" type="button" class="p-2.5 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl border border-slate-700" aria-label="Toggle Menu">
+            <button id="btn-mobile-menu" type="button" class="min-h-11 min-w-11 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-xl border border-slate-700 flex items-center justify-center" aria-label="Toggle Menu">
               <i class="fa-solid fa-bars text-sm"></i>
             </button>
           </div>
@@ -137,26 +133,26 @@
     <div id="mobile-drawer" class="hidden lg:hidden bg-surface-900 border-t border-slate-800 px-4 py-3 space-y-2.5 shadow-xl">
       <div id="mobile-session" class="text-xs text-slate-300"></div>
       <div class="grid grid-cols-2 gap-2">
-        <button id="btn-mob-view-board" type="button" class="py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5">
+        <button id="btn-mob-view-board" type="button" class="min-h-11 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-table-columns"></i> Kanban View
         </button>
-        <button id="btn-mob-view-list" type="button" class="py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5">
+        <button id="btn-mob-view-list" type="button" class="min-h-11 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-list"></i> List View
         </button>
       </div>
-      <button id="btn-standup-mobile" type="button" class="w-full py-2.5 px-3 bg-indigo-600/25 border border-indigo-500/40 text-indigo-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2">
+      <button id="btn-standup-mobile" type="button" class="w-full min-h-11 px-3 bg-indigo-600/25 border border-indigo-500/40 text-indigo-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2">
         <i class="fa-solid fa-stopwatch text-indigo-400"></i> Toggle 10-Min Daily Standup
       </button>
       <div class="grid grid-cols-2 gap-2">
-        <button id="btn-diagnostics-mobile" type="button" class="py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
+        <button id="btn-diagnostics-mobile" type="button" class="min-h-11 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-cloud text-sky-400"></i> Cloud Sync
         </button>
-        <button id="btn-sop-mobile" type="button" class="py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
+        <button id="btn-sop-mobile" type="button" class="min-h-11 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700 flex items-center justify-center gap-1.5">
           <i class="fa-solid fa-book-open text-brand-400"></i> SOP Matrix
         </button>
       </div>
-      <button id="btn-staff-mobile" type="button" class="needs-admin force-hidden w-full py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700">Staff access</button>
-      <button id="btn-signout-mobile" type="button" class="w-full py-2.5 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700">Sign out</button>
+      <button id="btn-staff-mobile" type="button" class="needs-admin force-hidden w-full min-h-11 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700">Staff access</button>
+      <button id="btn-signout-mobile" type="button" class="w-full min-h-11 px-3 bg-surface-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-700">Sign out</button>
     </div>
   </header>
 
@@ -195,12 +191,12 @@
           </div>
         </div>
         <div class="flex items-center gap-2 w-full md:w-auto justify-end flex-wrap">
-          <button id="btn-standup-focus" type="button" class="px-3 py-1.5 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <button id="btn-standup-focus" type="button" class="min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
             <i class="fa-solid fa-bullseye text-amber-400"></i> Focus P1 &amp; Blocked
           </button>
-          <button id="btn-timer-toggle" type="button" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold shadow transition">Start Timer</button>
-          <button id="btn-timer-reset" type="button" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Reset</button>
-          <button id="btn-standup-close" type="button" class="px-3 py-1.5 bg-slate-800 hover:bg-red-950 text-red-300 border border-slate-700 rounded-lg text-xs font-medium transition">Exit</button>
+          <button id="btn-timer-toggle" type="button" class="min-h-11 px-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold shadow transition">Start Timer</button>
+          <button id="btn-timer-reset" type="button" class="min-h-11 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Reset</button>
+          <button id="btn-standup-close" type="button" class="min-h-11 px-3 bg-slate-800 hover:bg-red-950 text-red-300 border border-slate-700 rounded-lg text-xs font-medium transition">Exit</button>
         </div>
       </div>
     </div>
@@ -239,13 +235,13 @@
       </section>
 
       <section class="bg-surface-900/90 p-3 rounded-2xl border border-slate-800 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
-        <div class="relative flex-1">
+        <div class="relative flex-1 min-w-0">
           <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
-          <input id="search-input" type="text" placeholder="Search ticket ID, project, client, or blocker..."
-            class="w-full bg-surface-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
+          <input id="search-input" type="text" placeholder="Search tickets"
+            class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl pl-9 pr-3 text-base text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
         </div>
-        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
-          <select id="filter-dept" aria-label="Filter by Department" class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0">
+        <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <select id="filter-dept" aria-label="Filter by Department" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 focus:outline-none focus:border-brand-500 sm:w-auto">
             <option value="ALL">All Departments</option>
             <option value="SALES">Sales</option>
             <option value="TECH">Tech</option>
@@ -253,28 +249,29 @@
             <option value="ADMIN">Admin</option>
             <option value="MARKETING">Marketing</option>
           </select>
-          <select id="filter-coord" aria-label="Filter by Coordinator" class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0"></select>
-          <select id="filter-priority" aria-label="Filter by Priority" class="bg-surface-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-brand-500 shrink-0">
+          <select id="filter-coord" aria-label="Filter by Coordinator" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 focus:outline-none focus:border-brand-500 sm:w-auto"></select>
+          <select id="filter-priority" aria-label="Filter by Priority" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 focus:outline-none focus:border-brand-500 sm:w-auto">
             <option value="ALL">All Priorities</option>
             <option value="P1">P1 Critical</option>
             <option value="P2">P2 Standard</option>
             <option value="P3">P3 Low</option>
           </select>
-          <button id="btn-filter-blockers" type="button" class="px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0">
+          <button id="btn-filter-blockers" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-triangle-exclamation text-red-400"></i> Blocked Only
           </button>
-          <button id="btn-clear-filters" type="button" class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium whitespace-nowrap transition shrink-0">Reset</button>
+          <button id="btn-clear-filters" type="button" class="hidden col-span-2 sm:col-span-1 min-h-11 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium whitespace-nowrap transition">Reset</button>
         </div>
       </section>
 
-      <div id="mobile-col-tabs" class="flex min-[1400px]:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      <div id="mobile-col-tabs" class="flex flex-wrap min-[1400px]:hidden items-center gap-1.5"></div>
 
-      <section id="kanban-view" class="flex-1 overflow-x-auto overflow-y-auto pb-3">
-        <div id="board-container" class="flex min-[1400px]:grid min-[1400px]:grid-cols-6 gap-3 min-w-full min-[1400px]:min-w-0 h-full snap-x-mandatory"></div>
+      <section id="kanban-view" class="flex-1 overflow-x-hidden overflow-y-auto pb-3">
+        <div id="board-container" class="flex flex-col min-[700px]:grid min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3 min-[1400px]:grid-cols-6 gap-3 w-full min-w-0"></div>
       </section>
 
       <section id="list-view" class="hidden flex-1 overflow-auto bg-surface-900/90 border border-slate-800 rounded-2xl">
-        <div class="min-w-[860px]">
+        <div id="list-cards" class="lg:hidden p-3 space-y-3"></div>
+        <div class="hidden lg:block min-w-[860px]">
           <table class="w-full text-left border-collapse">
             <thead class="bg-surface-950/90 sticky top-0 z-10 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
@@ -292,17 +289,17 @@
       </section>
     </main>
 
-    <div id="ticket-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-2xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+    <div id="ticket-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-stretch sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+      <div class="bg-surface-900 border border-slate-700/80 rounded-none sm:rounded-2xl w-full max-w-2xl shadow-2xl my-auto overflow-hidden flex flex-col h-[100dvh] sm:h-auto max-h-[100dvh] sm:max-h-[92vh]">
         <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-surface-900 sticky top-0 z-10">
           <h3 id="modal-title" class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
             <i class="fa-solid fa-square-plus text-brand-500"></i> New BizOps Request
           </h3>
-          <button type="button" data-close-modal="ticket-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition"><i class="fa-solid fa-xmark text-base"></i></button>
+          <button type="button" data-close-modal="ticket-modal" class="min-h-11 min-w-11 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition" aria-label="Close"><i class="fa-solid fa-xmark text-base"></i></button>
         </div>
         <form id="ticket-form" class="p-5 space-y-4 overflow-y-auto flex-1">
           <input type="hidden" id="ticket-id">
-          <div id="form-gate-hint" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-100"></div>
+          <div id="form-gate-hint" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-sm text-amber-100 whitespace-pre-line"></div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="sm:col-span-2">
               <label for="form-title" class="block text-xs font-semibold text-slate-300 mb-1">Request Title / Project *</label>
@@ -328,8 +325,8 @@
               <select id="form-target-dept" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"></select>
             </div>
             <div>
-              <label for="form-stage" class="block text-xs font-semibold text-slate-300 mb-1">Workflow Stage *</label>
-              <select id="form-stage" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"></select>
+              <label for="form-stage" class="block text-xs font-semibold text-slate-300 mb-1">Move to stage *</label>
+              <select id="form-stage" required class="w-full min-h-11 bg-surface-950 border border-slate-700 rounded-xl px-3 text-base text-slate-200 focus:outline-none focus:border-brand-500"></select>
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -367,32 +364,32 @@
             <input id="form-blocking-party" type="text" placeholder="Named blocking party (person or department)" class="w-full bg-surface-950 border border-red-500/40 rounded-xl px-3 py-2 text-xs text-red-100 placeholder-red-300/40 focus:outline-none focus:border-red-400">
             <input id="form-blocker-reason" type="text" placeholder="Reason (what is stuck)" class="w-full bg-surface-950 border border-red-500/40 rounded-xl px-3 py-2 text-xs text-red-100 placeholder-red-300/40 focus:outline-none focus:border-red-400">
             <label class="block text-[11px] text-red-200">Target unblock date
-              <input id="form-unblock-by" type="date" class="mt-1 w-full bg-surface-950 border border-red-500/40 rounded-xl px-3 py-2 text-xs text-red-100 focus:outline-none focus:border-red-400">
+              <input id="form-unblock-by" type="date" class="mt-1 w-full max-w-full min-w-0 min-h-11 bg-surface-950 border border-red-500/40 rounded-xl px-3 text-base text-red-100 focus:outline-none focus:border-red-400">
             </label>
             <p id="form-blocked-duration" class="text-[11px] text-red-200"></p>
           </div>
           <div id="billing-section" class="hidden bg-emerald-950/20 p-3.5 rounded-xl border border-emerald-500/30 space-y-2.5">
             <p class="text-xs font-bold text-emerald-300">Stage 5 — Completed &amp; Billed</p>
             <p class="text-[11px] text-emerald-100/70">A ticket is not complete until it is billed.</p>
-            <label class="flex items-center gap-2 text-xs text-emerald-100">
-              <input id="form-coca" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"> Signed COCA received
+            <label class="flex items-center gap-3 min-h-11 text-sm text-emerald-100">
+              <input id="form-coca" type="checkbox" class="w-5 h-5 accent-emerald-500"> Signed COCA received
             </label>
             <label class="block text-[11px] text-emerald-100">Date received
-              <input id="form-coca-date" type="date" class="mt-1 w-full bg-surface-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-emerald-50 focus:outline-none focus:border-emerald-400">
+              <input id="form-coca-date" type="date" class="mt-1 w-full max-w-full min-w-0 min-h-11 bg-surface-950 border border-emerald-500/30 rounded-xl px-3 text-base text-emerald-50 focus:outline-none focus:border-emerald-400">
             </label>
-            <label class="flex items-center gap-2 text-xs text-emerald-100">
-              <input id="form-rfb" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500"> RFB submitted to Finance
+            <label class="flex items-center gap-3 min-h-11 text-sm text-emerald-100">
+              <input id="form-rfb" type="checkbox" class="w-5 h-5 accent-emerald-500"> RFB submitted to Finance
             </label>
             <label class="block text-[11px] text-emerald-100">Date submitted
-              <input id="form-rfb-date" type="date" class="mt-1 w-full bg-surface-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-xs text-emerald-50 focus:outline-none focus:border-emerald-400">
+              <input id="form-rfb-date" type="date" class="mt-1 w-full max-w-full min-w-0 min-h-11 bg-surface-950 border border-emerald-500/30 rounded-xl px-3 text-base text-emerald-50 focus:outline-none focus:border-emerald-400">
             </label>
           </div>
           <div id="ticket-audit" class="hidden text-[11px] text-slate-400 space-y-1"></div>
           <div id="ticket-history" class="hidden bg-surface-950/70 rounded-xl border border-slate-800 p-3 space-y-1.5"></div>
         </form>
         <div class="px-5 py-3.5 bg-surface-950 border-t border-slate-800 flex items-center justify-end gap-2">
-          <button type="button" data-close-modal="ticket-modal" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition">Cancel</button>
-          <button id="btn-save-ticket" type="button" class="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
+          <button type="button" data-close-modal="ticket-modal" class="min-h-11 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-medium transition">Cancel</button>
+          <button id="btn-save-ticket" type="button" class="min-h-11 px-5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-sm font-bold shadow-md shadow-brand-600/20 transition flex items-center gap-1.5">
             <i class="fa-solid fa-cloud-arrow-up"></i> Save Ticket
           </button>
         </div>
@@ -400,20 +397,20 @@
     </div>
 
     <div id="move-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-surface-900 border-t sm:border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
+      <div class="bg-surface-900 border-t sm:border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div>
-            <h3 class="text-sm font-bold text-white">Move Ticket Stage</h3>
-            <p id="move-modal-subtitle" class="text-[11px] text-slate-400 truncate max-w-[260px]"></p>
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-white">Move to stage</h3>
+            <p id="move-modal-subtitle" class="text-[11px] text-slate-400 truncate"></p>
           </div>
-          <button type="button" data-close-modal="move-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" data-close-modal="move-modal" class="min-h-11 min-w-11 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div id="move-modal-options" class="space-y-2"></div>
       </div>
     </div>
 
-    <div id="gate-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-      <div class="bg-surface-900 border border-amber-500/40 rounded-2xl w-full max-w-md shadow-2xl p-5 space-y-3">
+    <div id="gate-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-surface-900 border border-amber-500/40 rounded-t-2xl sm:rounded-2xl w-full max-w-md shadow-2xl p-5 space-y-3 max-h-[90dvh] overflow-y-auto">
         <div class="flex items-start gap-3">
           <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
             <i class="fa-solid fa-ban"></i>
@@ -425,8 +422,8 @@
         </div>
         <ul id="gate-missing-list" class="text-xs text-amber-100 space-y-1.5 bg-amber-950/40 border border-amber-500/30 rounded-xl p-3"></ul>
         <div class="flex items-center justify-end gap-2 pt-1">
-          <button id="btn-gate-close" type="button" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium">Close</button>
-          <button id="btn-gate-edit" type="button" class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold">Fill in the missing items</button>
+          <button id="btn-gate-close" type="button" class="min-h-11 px-3.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-medium">Close</button>
+          <button id="btn-gate-edit" type="button" class="min-h-11 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-sm font-bold">Fill in the missing items</button>
         </div>
       </div>
     </div>

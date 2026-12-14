@@ -62,3 +62,43 @@
 
 /* Wins over Tailwind display utilities when a role should hide a control. */
 .force-hidden { display: none !important; }
+
+input[type="date"],
+input[type="email"],
+input[type="password"],
+input[type="text"],
+select,
+textarea {
+  max-width: 100%;
+}
+
+#ticket-form input:not([type="checkbox"]):not([type="hidden"]),
+#ticket-form select,
+#gate-card input,
+#staff-form input,
+#staff-form select {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+#ticket-form textarea {
+  min-height: 96px;
+  font-size: 16px;
+}
+
+#form-checklist-items label {
+  min-height: 44px;
+  align-items: center;
+}
+
+#form-checklist-items input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+.sop-tab,
+[data-close-modal] {
+  min-height: 44px;
+  min-width: 44px;
+}

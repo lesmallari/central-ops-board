@@ -200,21 +200,21 @@ function setSync(state) {
   const diagWhat = $("diag-what");
   text.textContent = copy.label;
   if (copy.tone === "ok") {
-    btn.className = "group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25";
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25";
     dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
     if (diagStatus) {
       diagStatus.className = "font-bold mt-1 block text-emerald-400";
       diagStatus.textContent = "Connected to cloud";
     }
   } else if (copy.tone === "bad") {
-    btn.className = "group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-red-500/20 text-red-300 border-red-500/40 hover:bg-red-500/30";
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-red-500/20 text-red-300 border-red-500/40 hover:bg-red-500/30";
     dot.className = "w-1.5 h-1.5 rounded-full bg-red-400 animate-ping";
     if (diagStatus) {
       diagStatus.className = "font-bold mt-1 block text-red-400";
       diagStatus.textContent = copy.label;
     }
   } else {
-    btn.className = "group inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border transition cursor-pointer bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25";
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25";
     dot.className = "w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse";
     if (diagStatus) {
       diagStatus.className = "font-bold mt-1 block text-amber-300";
@@ -343,15 +343,15 @@ function gateMarkup(mode) {
       <form id="signin-form" class="mt-5 space-y-3">
         <div>
           <label for="signin-email" class="block text-xs font-semibold text-slate-300 mb-1">Email</label>
-          <input id="signin-email" name="email" type="email" autocomplete="username" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+          <input id="signin-email" name="email" type="email" autocomplete="username" required class="w-full min-h-11 bg-surface-950 border border-slate-700 rounded-xl px-3.5 text-base text-white focus:outline-none focus:border-brand-500">
         </div>
         <div>
           <label for="signin-password" class="block text-xs font-semibold text-slate-300 mb-1">Password</label>
-          <input id="signin-password" name="password" type="password" autocomplete="current-password" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" required class="w-full min-h-11 bg-surface-950 border border-slate-700 rounded-xl px-3.5 text-base text-white focus:outline-none focus:border-brand-500">
         </div>
         <p id="gate-error" class="hidden text-xs text-red-300 leading-relaxed"></p>
-        <button id="signin-submit" type="submit" class="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-sm font-bold">Sign in</button>
-        <button id="btn-forgot" type="button" class="w-full text-xs text-slate-400 hover:text-slate-200">Email me a password reset link</button>
+        <button id="signin-submit" type="submit" class="w-full min-h-11 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-base font-bold">Sign in</button>
+        <button id="btn-forgot" type="button" class="w-full min-h-11 text-sm text-slate-300 hover:text-white">Email me a password reset link</button>
       </form>`;
   }
   if (mode === "claim") {
@@ -871,13 +871,31 @@ function renderMobileColumnTabs(filtered) {
   }
   container.classList.remove("hidden");
   const allActive = mobileActiveColumn === "ALL";
-  let html = `<button type="button" data-mob-col="ALL" class="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 ${allActive ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}">All (${filtered.length})</button>`;
+  let html = `<button type="button" data-mob-col="ALL" class="min-h-11 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 ${allActive ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}">All (${filtered.length})</button>`;
   COLUMNS.forEach((col) => {
     const count = filtered.filter((t) => t.columnId === col.id).length;
     const active = mobileActiveColumn === col.id;
-    html += `<button type="button" data-mob-col="${col.id}" class="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${active ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}"><span class="w-1.5 h-1.5 rounded-full ${active ? "bg-white" : col.dot}"></span>${col.short} (${count})</button>`;
+    html += `<button type="button" data-mob-col="${col.id}" class="min-h-11 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${active ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}"><span class="w-1.5 h-1.5 rounded-full ${active ? "bg-white" : col.dot}"></span>${col.short} (${count})</button>`;
   });
   container.innerHTML = html;
+}
+
+function allowDrag() {
+  return canWriteRole() && !window.matchMedia("(pointer: coarse)").matches;
+}
+
+function stageOptions(selected) {
+  return COLUMNS.map((col) => `<option value="${col.id}" ${selected === col.id ? "selected" : ""}>${escapeHtml(col.full)}</option>`).join("");
+}
+
+function stageSelectHtml(ticketId, selected) {
+  const write = canWriteRole();
+  return `<label class="block">
+    <span class="block text-[11px] font-semibold text-slate-400 mb-1">Move to stage</span>
+    <select data-inline-stage="${escapeHtml(ticketId)}" ${write ? "" : "disabled"} aria-label="Move ${escapeHtml(ticketId)} to stage" class="w-full min-h-11 rounded-xl bg-surface-950 border border-slate-700 px-3 text-base text-slate-100">
+      ${stageOptions(selected)}
+    </select>
+  </label>`;
 }
 
 function renderCardHTML(t) {
@@ -897,7 +915,7 @@ function renderCardHTML(t) {
   const escalated = isEscalated(t);
   const missing = t.columnId === "RETURNED" && Array.isArray(t.missingItems) ? t.missingItems : [];
   return `
-    <article draggable="${write ? "true" : "false"}" data-ticket-card="${escapeHtml(t.id)}"
+    <article draggable="${allowDrag() ? "true" : "false"}" data-ticket-card="${escapeHtml(t.id)}"
       class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} border-l-[3px] ${prioBorder} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[10px] font-mono text-slate-400">${escapeHtml(t.id)}</span>
@@ -921,11 +939,11 @@ function renderCardHTML(t) {
       ${missing.length ? `<ul class="text-[10px] text-fuchsia-200 bg-fuchsia-950/40 border border-fuchsia-500/30 rounded-lg px-2 py-1.5 space-y-0.5">${missing.map((item) => `<li>• ${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
       ${t.columnId === "BLOCKED" ? `<div class="px-2 py-1.5 bg-red-950/60 border border-red-500/35 rounded-lg text-[10px] text-red-100 space-y-0.5"><div class="font-semibold">${escapeHtml(t.blockingParty || "Blocking party not named")}</div><div>${escapeHtml(t.blockerReason || "")}</div><div class="text-red-200">${escapeHtml(blockedLine)}${t.unblockBy ? ` · target ${escapeHtml(t.unblockBy)}` : ""}</div></div>` : ""}
       ${t.updatedByName ? `<p class="text-[10px] text-slate-500">Updated by ${escapeHtml(t.updatedByName)}</p>` : ""}
-      ${write ? `<div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
-        <button type="button" data-action="move" data-id="${escapeHtml(t.id)}" class="px-2.5 py-1 bg-surface-800 hover:bg-surface-700 text-slate-200 rounded-lg text-[10px] font-semibold border border-slate-700/80">Move</button>
-        <div class="flex items-center gap-1">
-          <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-white" title="Edit"><i class="fa-solid fa-pen-to-square text-xs"></i></button>
-          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-red-400" title="Delete"><i class="fa-solid fa-trash-can text-xs"></i></button>` : ""}
+      ${write ? `<div class="pt-2 border-t border-slate-800/80 space-y-2">
+        ${stageSelectHtml(t.id, t.columnId)}
+        <div class="flex items-center gap-2">
+          <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 flex-1 px-3 bg-surface-800 hover:bg-surface-700 text-slate-100 rounded-xl text-sm font-semibold border border-slate-700" title="Edit">Edit</button>
+          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 px-3 text-slate-300 hover:text-red-300 rounded-xl border border-slate-700" title="Delete" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
         </div>
       </div>` : ""}
     </article>`;
@@ -937,10 +955,11 @@ function renderBoard(filtered) {
   const write = canWriteRole();
   COLUMNS.forEach((col) => {
     const colTickets = filtered.filter((t) => t.columnId === col.id);
-    const hiddenOnMobile = mobileActiveColumn !== "ALL" && mobileActiveColumn !== col.id;
+    const narrow = window.innerWidth < 1400;
+    const hiddenOnMobile = narrow && mobileActiveColumn !== "ALL" && mobileActiveColumn !== col.id;
     const colEl = document.createElement("div");
     colEl.dataset.columnId = col.id;
-    colEl.className = `kanban-col flex-1 min-w-[84vw] sm:min-w-[270px] min-[1400px]:min-w-0 bg-surface-900/75 rounded-2xl border ${col.accent} p-3 flex flex-col snap-column ${hiddenOnMobile ? "hidden min-[1400px]:flex" : "flex"}`;
+    colEl.className = `kanban-col w-full min-w-0 bg-surface-900/75 rounded-2xl border ${col.accent} p-3 flex flex-col ${hiddenOnMobile ? "hidden" : "flex"}`;
     colEl.innerHTML = `
       <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800/90 gap-2">
         <div class="min-w-0">
@@ -949,7 +968,7 @@ function renderBoard(filtered) {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <span class="${col.badge} px-2 py-0.5 rounded-full text-[10px] font-bold font-mono">${colTickets.length}</span>
-          ${write ? `<button type="button" data-quick-add="${col.id}" title="Add to ${escapeHtml(col.full)}" class="w-6 h-6 rounded-lg bg-surface-800 hover:bg-surface-700 text-slate-400 hover:text-white"><i class="fa-solid fa-plus text-[10px]"></i></button>` : ""}
+          ${write ? `<button type="button" data-quick-add="${col.id}" title="Add to ${escapeHtml(col.full)}" aria-label="Add to ${escapeHtml(col.full)}" class="min-h-11 min-w-11 rounded-xl bg-surface-800 hover:bg-surface-700 text-slate-200"><i class="fa-solid fa-plus"></i></button>` : ""}
         </div>
       </div>
       <div class="flex-1 space-y-2.5 overflow-y-auto min-h-[140px]">
@@ -972,13 +991,35 @@ function renderBoard(filtered) {
   });
 }
 
+function listCardHTML(t) {
+  const write = canWriteRole();
+  const blockedNote = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
+  return `<article class="bg-surface-950 border border-slate-800 rounded-2xl p-3 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="font-mono text-[11px] text-slate-400">${escapeHtml(t.id)}</span>
+      <span class="text-[11px] font-bold text-slate-200">${escapeHtml(t.priority || "—")} · ${escapeHtml(t.coordinator || "—")}</span>
+    </div>
+    <h3 class="text-sm font-bold text-slate-100">${escapeHtml(t.title)}</h3>
+    <p class="text-xs text-slate-400">${t.client ? `${escapeHtml(t.client)} · ` : ""}${escapeHtml(blockedNote || t.description || "")}</p>
+    <p class="text-[11px] text-slate-500">${escapeHtml(t.sourceDept || "—")} → ${escapeHtml(t.targetDept || "—")}${t.legacyCompleted && t.columnId === "DONE" ? " · Legacy" : ""}</p>
+    ${write ? stageSelectHtml(t.id, t.columnId) : ""}
+    <div class="flex gap-2">
+      ${write ? `<button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 flex-1 rounded-xl bg-surface-800 border border-slate-700 text-sm font-semibold">Edit</button>` : ""}
+      ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 rounded-xl border border-slate-700 text-slate-300" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
+    </div>
+  </article>`;
+}
+
 function renderListView(filtered) {
   const tbody = $("list-tbody");
+  const cards = $("list-cards");
   const write = canWriteRole();
   if (!filtered.length) {
     tbody.innerHTML = `<tr><td colspan="6" class="py-12 text-center text-slate-500">No matching requests found.</td></tr>`;
+    if (cards) cards.innerHTML = `<p class="py-12 text-center text-slate-500">No matching requests found.</p>`;
     return;
   }
+  if (cards) cards.innerHTML = filtered.map(listCardHTML).join("");
   tbody.innerHTML = filtered.map((t) => {
     const prioBadge = t.priority === "P1"
       ? "bg-red-500/15 text-red-300 border-red-500/35"
@@ -1008,13 +1049,13 @@ function renderListView(filtered) {
         </td>
         <td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-surface-800 border border-slate-700 font-semibold text-[11px]">${escapeHtml(t.coordinator || "—")}</span></td>
         <td class="py-3 px-4 whitespace-nowrap">
-          <select data-inline-stage="${escapeHtml(t.id)}" ${write ? "" : "disabled"} class="bg-surface-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-200 max-w-[180px]">
-            ${COLUMNS.map((c) => `<option value="${c.id}" ${t.columnId === c.id ? "selected" : ""}>${escapeHtml(c.full)}</option>`).join("")}
+          <select data-inline-stage="${escapeHtml(t.id)}" ${write ? "" : "disabled"} aria-label="Move ${escapeHtml(t.id)} to stage" class="min-h-11 bg-surface-950 border border-slate-700 rounded-lg px-2 text-sm text-slate-200 max-w-[220px]">
+            ${stageOptions(t.columnId)}
           </select>
         </td>
         <td class="py-3 px-4 whitespace-nowrap text-right">
-          ${write ? `<button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-white"><i class="fa-solid fa-pen-to-square"></i></button>` : ""}
-          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="p-1.5 text-slate-400 hover:text-red-400"><i class="fa-solid fa-trash-can"></i></button>` : ""}
+          ${write ? `<button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 text-slate-200 hover:text-white" aria-label="Edit ${escapeHtml(t.id)}"><i class="fa-solid fa-pen-to-square"></i></button>` : ""}
+          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 text-slate-300 hover:text-red-300" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
         </td>
       </tr>`;
   }).join("");
@@ -1151,8 +1192,8 @@ function refreshFormHint() {
 
 function renderFormChecklist() {
   $("form-checklist-items").innerHTML = editingChecklist.map((item, idx) => `
-    <label class="flex items-start gap-2 p-2 rounded-lg bg-surface-900 border border-slate-800 cursor-pointer">
-      <input type="checkbox" data-check-idx="${idx}" ${item.done ? "checked" : ""} class="mt-0.5 w-3.5 h-3.5 accent-brand-500">
+    <label class="flex items-center gap-3 min-h-11 p-2 rounded-lg bg-surface-900 border border-slate-800 cursor-pointer">
+      <input type="checkbox" data-check-idx="${idx}" ${item.done ? "checked" : ""} class="w-5 h-5 accent-brand-500 shrink-0">
       <span class="text-[11px] ${item.done ? "text-slate-400 line-through" : "text-slate-200"}">${escapeHtml(item.label)}${item.legacy ? ` <span class="text-slate-500">(kept from earlier checklist)</span>` : ""}</span>
     </label>
   `).join("") || `<p class="text-[11px] text-slate-500">Choose Sales, Tech, Finance, or Admin to see that department's mandatory inputs.</p>`;
@@ -1272,7 +1313,7 @@ function openMoveModal(ticketId) {
   $("move-modal-subtitle").textContent = `${raw.id} · ${raw.title}`;
   $("move-modal-options").innerHTML = COLUMNS.map((col) => {
     const current = view.columnId === col.id;
-    return `<button type="button" data-exec-move="${col.id}" data-move-ticket="${escapeHtml(raw.id)}" class="w-full text-left p-3 rounded-xl border text-xs font-semibold flex items-center justify-between ${current ? "bg-brand-600/20 border-brand-500 text-brand-300" : "bg-surface-950 border-slate-800 text-slate-200 hover:bg-surface-800"}"><span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${col.dot}"></span>${escapeHtml(col.full)}</span>${current ? `<i class="fa-solid fa-check"></i>` : ""}</button>`;
+    return `<button type="button" data-exec-move="${col.id}" data-move-ticket="${escapeHtml(raw.id)}" class="w-full min-h-12 text-left px-3 rounded-xl border text-sm font-semibold flex items-center justify-between ${current ? "bg-brand-600/20 border-brand-500 text-brand-300" : "bg-surface-950 border-slate-800 text-slate-200 hover:bg-surface-800"}"><span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${col.dot}"></span>${escapeHtml(col.full)}</span>${current ? `<i class="fa-solid fa-check"></i>` : ""}</button>`;
   }).join("");
   $("move-modal").classList.remove("hidden");
 }
@@ -1449,17 +1490,17 @@ function setViewMode(mode) {
   currentView = mode;
   const boardOn = mode === "board";
   $("btn-view-board").className = boardOn
-    ? "px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5"
-    : "px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5";
+    ? "min-h-11 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5"
+    : "min-h-11 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5";
   $("btn-view-list").className = boardOn
-    ? "px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5"
-    : "px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5";
+    ? "min-h-11 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5"
+    : "min-h-11 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5";
   $("btn-mob-view-board").className = boardOn
-    ? "py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5"
-    : "py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5";
+    ? "min-h-11 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5"
+    : "min-h-11 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5";
   $("btn-mob-view-list").className = boardOn
-    ? "py-2 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5"
-    : "py-2 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5";
+    ? "min-h-11 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5"
+    : "min-h-11 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5";
   renderApp();
 }
 
@@ -1467,8 +1508,8 @@ function toggleBlockerFilter() {
   filterBlockersOnly = !filterBlockersOnly;
   const button = $("btn-filter-blockers");
   button.className = filterBlockersOnly
-    ? "px-3 py-2 bg-red-600 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition shrink-0 shadow"
-    : "px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0";
+    ? "col-span-2 sm:col-span-1 min-h-11 px-3 bg-red-600 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1.5 transition shadow"
+    : "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
   renderApp();
 }
 
@@ -1480,7 +1521,7 @@ function resetFilters() {
   filterBlockersOnly = false;
   standupFocusMode = false;
   mobileActiveColumn = "ALL";
-  $("btn-filter-blockers").className = "px-3 py-2 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition shrink-0";
+  $("btn-filter-blockers").className = "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
   renderApp();
 }
 
@@ -1645,8 +1686,8 @@ function bindEvents() {
   $("btn-standup-focus").addEventListener("click", (event) => {
     standupFocusMode = !standupFocusMode;
     event.currentTarget.className = standupFocusMode
-      ? "px-3 py-1.5 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow"
-      : "px-3 py-1.5 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5";
+      ? "min-h-11 px-3 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow"
+      : "min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5";
     renderApp();
   });
 
@@ -1676,10 +1717,14 @@ function bindEvents() {
   });
 
   $("board-container").addEventListener("click", handleWorkspaceClick);
-  $("list-tbody").addEventListener("click", handleWorkspaceClick);
+  $("list-view").addEventListener("click", handleWorkspaceClick);
   $("board-container").addEventListener("dragstart", (event) => {
+    if (event.target.closest("button, select, a, input, label")) {
+      event.preventDefault();
+      return;
+    }
     const card = event.target.closest("[data-ticket-card]");
-    if (!card) return;
+    if (!card || card.getAttribute("draggable") !== "true") return;
     draggedTicketId = card.dataset.ticketCard;
     event.dataTransfer.setData("text/plain", draggedTicketId);
     card.classList.add("ticket-dragging");
@@ -1689,10 +1734,17 @@ function bindEvents() {
     if (card) card.classList.remove("ticket-dragging");
     draggedTicketId = null;
   });
-  $("list-tbody").addEventListener("change", (event) => {
+  const onStageSelect = (event) => {
     const select = event.target.closest("[data-inline-stage]");
     if (!select) return;
     moveTicketToStage(select.dataset.inlineStage, select.value);
+  };
+  $("board-container").addEventListener("change", onStageSelect);
+  $("list-view").addEventListener("change", onStageSelect);
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (appEntered) renderApp(); }, 150);
   });
 
   $("ticket-form").addEventListener("submit", handleTicketSubmit);
@@ -1782,9 +1834,9 @@ function bindEvents() {
     tab.addEventListener("click", () => {
       const target = tab.dataset.sopTab;
       document.querySelectorAll(".sop-tab").forEach((item) => {
-        item.className = "sop-tab px-3 py-2 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap";
+        item.className = "sop-tab min-h-11 px-3 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap";
       });
-      tab.className = "sop-tab px-3 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 whitespace-nowrap";
+      tab.className = "sop-tab min-h-11 px-3 text-xs font-bold border-b-2 border-brand-500 text-brand-400 whitespace-nowrap";
       document.querySelectorAll(".sop-panel").forEach((panel) => panel.classList.add("hidden"));
       $(`sop-panel-${target}`).classList.remove("hidden");
     });
