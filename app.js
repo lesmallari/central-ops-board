@@ -16,6 +16,11 @@ import {
 } from "./sop.js";
 
 const USE_EMULATOR = new URLSearchParams(location.search).get("emulator") === "1";
+const MD_CLAIM_EMAIL = "les.mallari@gmail.com";
+
+function isMdClaimEmail(email) {
+  return String(email || "").trim().toLowerCase() === MD_CLAIM_EMAIL;
+}
 
 const SYNC = {
   connecting: {
@@ -358,7 +363,7 @@ function gateMarkup(mode) {
     return `
       <p class="text-[11px] font-bold uppercase tracking-wider text-amber-300">First-time setup</p>
       <h2 class="text-xl font-bold text-white mt-2">Claim Managing Director access</h2>
-      <p class="text-sm text-slate-300 mt-3 leading-relaxed">You are signed in as <strong class="text-white">${escapeHtml(actor().email)}</strong>. Nobody has claimed the Managing Director role yet. This button works once and does not require a code change. Do it from the MD's own login, before other staff are added.</p>
+      <p class="text-sm text-slate-300 mt-3 leading-relaxed">You are signed in as <strong class="text-white">${escapeHtml(actor().email)}</strong>. Only this Managing Director login can claim the board, and only once. It does not require a code change. Do this before other staff are added.</p>
       <label for="claim-name" class="block text-xs font-semibold text-slate-300 mt-4 mb-1">Your name</label>
       <input id="claim-name" type="text" value="Managing Director" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
       <button id="btn-claim-admin" type="button" class="mt-4 w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-sm font-bold">I am the Managing Director</button>
@@ -448,7 +453,7 @@ function decideAccess() {
   }
   appEntered = false;
   if (!access.bootstrap) {
-    showGate("claim");
+    showGate(isMdClaimEmail(email) ? "claim" : "denied");
     setSync("staff");
     return;
   }
@@ -1582,9 +1587,13 @@ async function doForgot() {
 async function doClaim() {
   const button = $("btn-claim-admin");
   const name = ($("claim-name")?.value || "Managing Director").trim().slice(0, 79) || "Managing Director";
-  button.disabled = true;
   const user = auth.currentUser;
   const email = user.email.toLowerCase();
+  if (!isMdClaimEmail(email)) {
+    showToast("Only the Managing Director's own login can claim this board.", "warning");
+    return;
+  }
+  button.disabled = true;
   try {
     await setDoc(bootRef(), {
       email,

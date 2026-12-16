@@ -70,15 +70,15 @@ The board still uses that exact path. It does not rename or delete those tickets
 
 Do not enable Anonymous. The board no longer uses it.
 
-## 5. Create your own login — and only yours, for now
+## 5. Create the Managing Director login first
 
 1. Stay in **Security → Authentication**.
 2. Open the **Users** tab.
 3. Click **Add user**.
-4. Type the email and password you will use as Managing Director. Write the password down somewhere safe.
+4. Type the email `les.mallari@gmail.com` in lowercase, exactly like that, and a password. Write the password down somewhere safe.
 5. Click **Add user**.
 
-Do **not** add the coordinators yet. The first person who claims the board becomes the Managing Director. That should be you.
+Do **not** add the coordinators yet. Only `les.mallari@gmail.com` can claim Managing Director access. Create that user first in Firebase Authentication, with exactly that lowercase email.
 
 ## 6. Publish the security rules
 
@@ -117,7 +117,7 @@ Change `central-ops-board` if your project id is different. The console steps ab
 
 1. Open **https://lesmallari.github.io/central-ops-board/** after this update is on the site.
 2. The status pill should say **Not signed in**.
-3. Sign in with the email and password from step 5.
+3. Sign in as `les.mallari@gmail.com` with the password from step 5. Other emails do not see the claim button.
 4. The page **Claim Managing Director access** appears. Type your name if you want, then click **I am the Managing Director**.
 5. That button works once. It writes your email into the staff list. You do not edit code and you do not create the database path by hand.
 
@@ -191,7 +191,7 @@ Sample tickets, if you load them, are new `BIZ-` numbers. They do not overwrite 
 | Domain not authorized | Step 7. Add the domain shown in the red banner. |
 | Database not created | Step 3. |
 | Rules denying access | Step 6. Publish `firestore.rules`. Do not publish rules that say `allow read, write: if true`. |
-| Not on the staff list | You are signed in, but your email is not on the list. Claim Managing Director if you are first, or ask the MD to add you (step 9). |
+| Not on the staff list | You are signed in, but this email is not on the list. Only `les.mallari@gmail.com` can claim Managing Director, and only before anyone has claimed. Everyone else asks the MD to add them (step 9). |
 | Can't reach the cloud | Check the internet connection and reload. |
 
 ## Roles

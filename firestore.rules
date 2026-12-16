@@ -28,6 +28,11 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    // email_verified is not required: staff accounts are created by an admin.
+    function isBootstrapOwner() {
+      return signedIn() && request.auth.token.email == 'les.mallari@gmail.com';
+    }
+
     function bootPath() {
       return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/meta/bootstrap;
     }
@@ -234,7 +239,7 @@ service cloud.firestore {
 
     match /artifacts/mcps-bizops-hub/public/data/meta/bootstrap {
       allow get: if signedIn();
-      allow create: if signedIn()
+      allow create: if isBootstrapOwner()
         && request.resource.data.email == authEmail()
         && request.resource.data.adminUid == request.auth.uid
         && request.resource.data.displayName is string
@@ -253,9 +258,11 @@ service cloud.firestore {
 
     match /artifacts/mcps-bizops-hub/public/data/allowlist/{emailId} {
       allow get: if signedIn() && (emailId == authEmail() || isAdmin());
-      // List must not get() a document in this same collection (that makes the
-      // query fail). The Managing Director who claimed the board can list it.
-      allow list: if isBootstrapAdmin();
+      // Any admin can list the staff list (the Staff screen shows it to admins).
+      // Coordinators and viewers cannot.
+      // isAdmin() looks up bootstrap and allowlist/{the caller's own email}.
+      // That path does not depend on each listed row, so the list query runs.
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && emailId == request.resource.data.email
         && !emailId.matches('.*[A-Z].*')

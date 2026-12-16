@@ -32,18 +32,18 @@ function ticket(overrides = {}) {
     checklist: [],
     isBlocked: false,
     intakeSatisfied: false,
-    createdByEmail: "md@mcps.test",
+    createdByEmail: "les.mallari@gmail.com",
     createdByName: "Managing Director",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     createdAt: "2026-12-14T00:00:00.000Z",
     updatedAt: "2026-12-14T00:00:00.000Z",
-    history: [{ at: "2026-12-14T00:00:00.000Z", byEmail: "md@mcps.test", byName: "Managing Director", summary: "Created the ticket" }],
+    history: [{ at: "2026-12-14T00:00:00.000Z", byEmail: "les.mallari@gmail.com", byName: "Managing Director", summary: "Created the ticket" }],
     ...overrides
   };
 }
 
-async function claimAdmin(uid = "md-uid", email = "md@mcps.test") {
+async function claimAdmin(uid = "md-uid", email = "les.mallari@gmail.com") {
   const db = dbFor(uid, email);
   await assertSucceeds(setDoc(doc(db, BOOT), {
     email,
@@ -82,20 +82,30 @@ test("signed-out and unknown staff cannot read tickets", async () => {
   await assertFails(getDoc(doc(dbFor("stranger", "stranger@mcps.test"), `${TICKETS}/BIZ-1`)));
 });
 
-test("first signed-in user can claim admin once, then a second user cannot", async () => {
-  await claimAdmin();
+test("only the MD's own email can claim admin, and only once", async () => {
   const other = dbFor("other-uid", "other@mcps.test");
   await assertFails(setDoc(doc(other, BOOT), {
     email: "other@mcps.test",
     adminUid: "other-uid",
     displayName: "Not the MD"
   }));
+  await assertFails(setDoc(doc(other, BOOT), {
+    email: "les.mallari@gmail.com",
+    adminUid: "other-uid",
+    displayName: "Spoofed"
+  }));
+  await claimAdmin();
+  await assertFails(setDoc(doc(dbFor("md-uid", "les.mallari@gmail.com"), BOOT), {
+    email: "les.mallari@gmail.com",
+    adminUid: "md-uid",
+    displayName: "Managing Director"
+  }));
   await assertFails(getDoc(doc(other, `${TICKETS}/BIZ-1`)));
 });
 
 test("admin can add coordinator and viewer; only admin deletes tickets", async () => {
   await claimAdmin();
-  const admin = dbFor("md-uid", "md@mcps.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
   await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
     email: "sc1@mcps.test",
     role: "coordinator",
@@ -134,15 +144,40 @@ test("admin can add coordinator and viewer; only admin deletes tickets", async (
   await assertFails(getDocs(collection(dbFor("nobody", "nobody@mcps.test"), TICKETS)));
 });
 
+test("a second admin on the allowlist can list the allowlist", async () => {
+  await claimAdmin();
+  const md = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(md, `${ALLOW}/deputy@mcps.test`), {
+    email: "deputy@mcps.test",
+    role: "admin",
+    displayName: "Deputy"
+  }));
+  await assertSucceeds(setDoc(doc(md, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  await assertSucceeds(setDoc(doc(md, `${ALLOW}/view@mcps.test`), {
+    email: "view@mcps.test",
+    role: "viewer",
+    displayName: "Viewer"
+  }));
+  const deputy = dbFor("deputy-uid", "deputy@mcps.test");
+  const listed = await assertSucceeds(getDocs(collection(deputy, ALLOW)));
+  assert.ok(listed.docs.some((row) => row.id === "deputy@mcps.test"));
+  await assertFails(getDocs(collection(dbFor("sc1-uid", "sc1@mcps.test"), ALLOW)));
+  await assertFails(getDocs(collection(dbFor("view-uid", "view@mcps.test"), ALLOW)));
+});
+
 test("stage gates are enforced by the rules", async () => {
   await claimAdmin();
-  const admin = dbFor("md-uid", "md@mcps.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
   const id = "BIZ-3001";
   await assertSucceeds(setDoc(doc(admin, `${TICKETS}/${id}`), ticket()));
 
   await assertFails(updateDoc(doc(admin, `${TICKETS}/${id}`), {
     columnId: "QUEUED",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T02:00:00.000Z"
   }));
@@ -150,14 +185,14 @@ test("stage gates are enforced by the rules", async () => {
   await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/${id}`), {
     columnId: "RETURNED",
     missingItems: ["Signed Agreement"],
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T02:10:00.000Z"
   }));
 
   await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/${id}`), {
     columnId: "INTAKE",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T02:20:00.000Z"
   }));
@@ -168,7 +203,7 @@ test("stage gates are enforced by the rules", async () => {
     priority: "P2",
     coordinator: "SC3",
     intakeSatisfied: true,
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T03:00:00.000Z"
   }));
@@ -185,7 +220,7 @@ test("stage gates are enforced by the rules", async () => {
 
   await assertFails(updateDoc(doc(admin, `${TICKETS}/${id}`), {
     columnId: "BLOCKED",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T04:00:00.000Z"
   }));
@@ -197,7 +232,7 @@ test("stage gates are enforced by the rules", async () => {
     blockerReason: "Gate pass",
     unblockBy: "2026-12-20",
     blockedAt: "2026-12-12T00:00:00.000Z",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T04:10:00.000Z"
   }));
@@ -205,7 +240,7 @@ test("stage gates are enforced by the rules", async () => {
   await assertFails(updateDoc(doc(admin, `${TICKETS}/${id}`), {
     columnId: "DONE",
     isBlocked: false,
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T05:00:00.000Z"
   }));
@@ -217,7 +252,7 @@ test("stage gates are enforced by the rules", async () => {
     cocaReceivedAt: "2026-12-14",
     rfbSubmitted: true,
     rfbSubmittedAt: "2026-12-14",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T05:10:00.000Z"
   }));
@@ -249,23 +284,23 @@ test("old backlog and completed tickets migrate without being deleted", async ()
     });
   });
 
-  const admin = dbFor("md-uid", "md@mcps.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
   await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-101`), {
     columnId: "INTAKE",
     migratedFrom: "BACKLOG",
     rev1Migrated: true,
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T06:00:00.000Z",
-    history: [{ at: "2026-12-14T06:00:00.000Z", byEmail: "md@mcps.test", byName: "Managing Director", summary: "Rev. 1 migration" }]
+    history: [{ at: "2026-12-14T06:00:00.000Z", byEmail: "les.mallari@gmail.com", byName: "Managing Director", summary: "Rev. 1 migration" }]
   }));
   await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-9`), {
     legacyCompleted: true,
     rev1Migrated: true,
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T06:05:00.000Z",
-    history: [{ at: "2026-12-14T06:05:00.000Z", byEmail: "md@mcps.test", byName: "Managing Director", summary: "Marked legacy" }]
+    history: [{ at: "2026-12-14T06:05:00.000Z", byEmail: "les.mallari@gmail.com", byName: "Managing Director", summary: "Marked legacy" }]
   }));
 
   const backlog = await assertSucceeds(getDoc(doc(admin, `${TICKETS}/BIZ-101`)));
@@ -279,7 +314,7 @@ test("old backlog and completed tickets migrate without being deleted", async ()
 
 test("a coordinator cannot spoof the updated-by email", async () => {
   await claimAdmin();
-  const admin = dbFor("md-uid", "md@mcps.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
   await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc2@mcps.test`), {
     email: "sc2@mcps.test",
     role: "coordinator",
@@ -289,7 +324,7 @@ test("a coordinator cannot spoof the updated-by email", async () => {
   const coordinator = dbFor("sc2-uid", "sc2@mcps.test");
   await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-7`), {
     title: "Spoofed",
-    updatedByEmail: "md@mcps.test",
+    updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T07:00:00.000Z"
   }));
