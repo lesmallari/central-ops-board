@@ -1,0 +1,1920 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
+  connectAuthEmulator
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import {
+  getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, runTransaction, getDoc,
+  connectFirestoreEmulator
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { firebaseConfig, configStatus } from "./firebase-config.js";
+import {
+  APP_ID, COLUMNS, COORDINATORS, DEPARTMENTS, MUTABLE_KEYS,
+  mergeChecklist, intakeMissing, canMove, validateDraft, stagePatch, returnedItems,
+  migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber, formatBizId,
+  historySummary, stageName, checklistFor, mergePatch
+} from "./sop.js";
+
+const USE_EMULATOR = new URLSearchParams(location.search).get("emulator") === "1";
+const MD_CLAIM_EMAIL = "les.mallari@gmail.com";
+
+function isMdClaimEmail(email) {
+  return String(email || "").trim().toLowerCase() === MD_CLAIM_EMAIL;
+}
+
+const SYNC = {
+  connecting: {
+    label: "Connecting...",
+    tone: "wait",
+    banner: null,
+    detail: "Opening your staff sign-in and the live ticket list."
+  },
+  connected: {
+    label: "Connected to cloud",
+    tone: "ok",
+    banner: null,
+    detail: "Connected to cloud. Tickets on this board are the live Firestore list, so other signed-in staff see the same board."
+  },
+  noconfig: {
+    label: "No Firebase config",
+    tone: "bad",
+    banner: "No Firebase config yet. Open the file firebase-config.js (the only config file), paste the web app config, save, and reload. The steps are in SETUP.md.",
+    detail: "The board will not load tickets until firebase-config.js has a real web app config."
+  },
+  signedout: {
+    label: "Not signed in",
+    tone: "wait",
+    banner: null,
+    detail: "Not signed in. The ticket list stays closed until you sign in with the email and password created in Firebase Authentication."
+  },
+  rules: {
+    label: "Rules denying access",
+    tone: "bad",
+    banner: "Firestore rules are denying this sign-in. In Firebase, open Databases & Storage → Firestore → Rules, paste the file firestore.rules from this project, and click Publish. Do not publish open test-mode rules. Steps are in SETUP.md.",
+    detail: "A permission-denied reply means the published rules are refusing this account. Publish firestore.rules, then reload."
+  },
+  network: {
+    label: "Can't reach the cloud",
+    tone: "bad",
+    banner: "Can't reach the cloud. Check your internet connection, then reload this page.",
+    detail: "The browser could not reach Firebase. This is a network problem, not a password problem."
+  },
+  staff: {
+    label: "Not on the staff list",
+    tone: "bad",
+    banner: "You are signed in, but this email is not on the staff list. If you are the Managing Director and nobody has claimed admin yet, use the button on this page. Otherwise ask the Managing Director to add your email.",
+    detail: "Sign-in worked. Access still needs a staff-list entry (admin, coordinator, or viewer)."
+  },
+  authmethod: {
+    label: "Email sign-in is off",
+    tone: "bad",
+    banner: "Email/password sign-in is not turned on for this Firebase project. Open Security → Authentication → Sign-in method, enable Email/Password, and click Save. Leave Email link off. Steps are in SETUP.md.",
+    detail: "Firebase Authentication has no email/password provider yet."
+  },
+  domain: {
+    label: "Domain not authorized",
+    tone: "bad",
+    banner: "This website's domain is not authorized. In Firebase open Security → Authentication → Settings → Authorized domains, click Add domain, and add the domain only (no https://). Steps are in SETUP.md.",
+    detail: "Add this site's domain under Authorized domains, then reload."
+  },
+  baddatabase: {
+    label: "Database not created",
+    tone: "bad",
+    banner: "Firestore has no database yet. In Firebase open Databases & Storage → Firestore → Create database, choose asia-southeast1 (Singapore) and Production mode, then publish firestore.rules. Steps are in SETUP.md.",
+    detail: "Create the Firestore database, publish the rules file, and reload."
+  },
+  badconfig: {
+    label: "Firebase config rejected",
+    tone: "bad",
+    banner: "Firebase rejected the config in firebase-config.js. In Project settings → Your apps, copy the web config again and replace the whole object in that file.",
+    detail: "The apiKey or project id in firebase-config.js was not accepted."
+  }
+};
+
+let db = null;
+let auth = null;
+let tickets = [];
+let currentRole = null;
+let currentDisplayName = "";
+let appEntered = false;
+let gateMode = "";
+let lastSync = null;
+let unsubTickets = null;
+let unsubProfile = null;
+let unsubBoot = null;
+let unsubStaff = null;
+let staffRows = [];
+const migrationAttempted = new Set();
+const access = {
+  profileReady: false,
+  bootstrapReady: false,
+  profile: null,
+  bootstrap: null,
+  profileError: null,
+  bootstrapError: null
+};
+
+let currentView = "board";
+let mobileActiveColumn = "ALL";
+let filterBlockersOnly = false;
+let standupFocusMode = false;
+let editingChecklist = [];
+let editingBaseline = null;
+let draggedTicketId = null;
+let pendingConfirm = null;
+let pendingGate = null;
+
+let standupSeconds = 600;
+let standupInterval = null;
+let isTimerRunning = false;
+
+const DEPT_STYLES = {
+  SALES: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  TECH: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+  FINANCE: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  ADMIN: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+  MARKETING: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30"
+};
+
+function $(id) { return document.getElementById(id); }
+
+function actor() {
+  const email = (auth?.currentUser?.email || "").toLowerCase();
+  return { email, name: currentDisplayName || email || "Staff" };
+}
+
+function canWriteRole() {
+  return currentRole === "admin" || currentRole === "coordinator";
+}
+
+function roleLabel(role) {
+  if (role === "admin") return "Managing Director";
+  if (role === "coordinator") return "Coordinator";
+  if (role === "viewer") return "Viewer (read-only)";
+  return "Signed in";
+}
+
+function ticketCollection() {
+  return collection(db, "artifacts", APP_ID, "public", "data", "tickets");
+}
+function ticketRef(id) {
+  return doc(db, "artifacts", APP_ID, "public", "data", "tickets", id);
+}
+function allowRef(email) {
+  return doc(db, "artifacts", APP_ID, "public", "data", "allowlist", email);
+}
+function bootRef() {
+  return doc(db, "artifacts", APP_ID, "public", "data", "meta", "bootstrap");
+}
+function counterRef() {
+  return doc(db, "artifacts", APP_ID, "public", "data", "meta", "counters");
+}
+function diagRef(uid) {
+  return doc(db, "artifacts", APP_ID, "public", "data", "diagnostics", uid);
+}
+
+function cleanDoc(obj) {
+  const out = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function setSync(state) {
+  const copy = SYNC[state] || SYNC.connecting;
+  const btn = $("btn-sync-status");
+  const dot = $("sync-dot");
+  const text = $("sync-label");
+  const diagStatus = $("diag-status");
+  const diagWhat = $("diag-what");
+  text.textContent = copy.label;
+  if (copy.tone === "ok") {
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25";
+    dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
+    if (diagStatus) {
+      diagStatus.className = "font-bold mt-1 block text-emerald-400";
+      diagStatus.textContent = "Connected to cloud";
+    }
+  } else if (copy.tone === "bad") {
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-red-500/20 text-red-300 border-red-500/40 hover:bg-red-500/30";
+    dot.className = "w-1.5 h-1.5 rounded-full bg-red-400 animate-ping";
+    if (diagStatus) {
+      diagStatus.className = "font-bold mt-1 block text-red-400";
+      diagStatus.textContent = copy.label;
+    }
+  } else {
+    btn.className = "group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25";
+    dot.className = "w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse";
+    if (diagStatus) {
+      diagStatus.className = "font-bold mt-1 block text-amber-300";
+      diagStatus.textContent = copy.label;
+    }
+  }
+  const banner = $("cloud-error-banner");
+  if (copy.banner) {
+    let message = copy.banner;
+    if (state === "domain") message += ` This page is on ${location.hostname}.`;
+    $("cloud-error-text").textContent = message;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+  if (diagWhat) diagWhat.textContent = copy.detail;
+  const userEl = $("diag-user");
+  if (userEl) {
+    userEl.textContent = auth?.currentUser
+      ? `${actor().name} · ${roleLabel(currentRole)} · ${actor().email}`
+      : "Nobody";
+  }
+}
+
+function handleCloudError(err) {
+  console.error(err);
+  const code = String(err?.code || "");
+  if (code.includes("permission-denied")) setSync("rules");
+  else if (code.includes("unauthenticated")) setSync("signedout");
+  else if (code.includes("unavailable") || code.includes("network") || code.includes("deadline-exceeded")) setSync("network");
+  else if (code.includes("not-found") || code.includes("failed-precondition")) setSync("baddatabase");
+  else setSync("network");
+}
+
+function plainAuthError(err) {
+  const code = String(err?.code || "");
+  if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found") || code.includes("invalid-login")) {
+    return "That email or password is not correct.";
+  }
+  if (code.includes("too-many-requests")) return "Too many attempts. Wait a few minutes and try again.";
+  if (code.includes("invalid-email")) return "That doesn't look like a valid email address.";
+  if (code.includes("network")) {
+    setSync("network");
+    return SYNC.network.banner;
+  }
+  if (code.includes("operation-not-allowed") || code.includes("configuration-not-found")) {
+    setSync("authmethod");
+    return SYNC.authmethod.banner;
+  }
+  if (code.includes("unauthorized-domain")) {
+    setSync("domain");
+    return `${SYNC.domain.banner} This page is on ${location.hostname}.`;
+  }
+  if (code.includes("invalid-api-key") || code.includes("api-key")) {
+    setSync("badconfig");
+    return SYNC.badconfig.banner;
+  }
+  return "Sign-in didn't work. The status pill at the top says why, and SETUP.md has the clicks.";
+}
+
+function plainWriteError(err) {
+  const code = String(err?.code || "");
+  if (code.includes("permission-denied")) {
+    return "The cloud refused that change. View-only staff cannot edit. Only the Managing Director can delete. If nobody can save, publish firestore.rules — see SETUP.md.";
+  }
+  if (code.includes("unavailable") || code.includes("network")) return "Can't reach the cloud. Check your internet connection and try again.";
+  if (err?.message && code === "missing") return err.message;
+  return "That change was not saved. Open Cloud Sync for the reason.";
+}
+
+function showToast(message, type = "info") {
+  const container = $("toast-container");
+  const styles = {
+    success: "bg-emerald-950/95 border-emerald-500/40 text-emerald-200",
+    error: "bg-red-950/95 border-red-500/40 text-red-200",
+    warning: "bg-amber-950/95 border-amber-500/40 text-amber-200",
+    info: "bg-surface-800/95 border-slate-700 text-slate-100"
+  };
+  const icons = {
+    success: "fa-circle-check text-emerald-400",
+    error: "fa-circle-exclamation text-red-400",
+    warning: "fa-triangle-exclamation text-amber-400",
+    info: "fa-circle-info text-sky-400"
+  };
+  const toast = document.createElement("div");
+  toast.className = `toast-enter pointer-events-auto flex items-start gap-2.5 px-3.5 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md ${styles[type] || styles.info}`;
+  toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} shrink-0 mt-0.5"></i><span class="leading-snug">${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transition = "opacity 0.2s ease";
+    setTimeout(() => toast.remove(), 220);
+  }, 5200);
+}
+
+function showGate(mode) {
+  $("app-shell").classList.add("hidden");
+  $("gate-screen").classList.remove("hidden");
+  $("app-controls").classList.add("hidden");
+  $("app-controls").classList.remove("flex");
+  if (gateMode === mode) return;
+  gateMode = mode;
+  $("gate-card").innerHTML = gateMarkup(mode);
+}
+
+function gateMarkup(mode) {
+  if (mode === "loading") {
+    return `<p class="text-sm text-slate-300">Checking your sign-in…</p>`;
+  }
+  if (mode === "noconfig") {
+    return `
+      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Setup needed</p>
+      <h2 class="text-xl font-bold text-white mt-2">Add the Firebase config</h2>
+      <p class="text-sm text-slate-300 mt-3 leading-relaxed">The board reads one file, <span class="font-mono text-slate-100">firebase-config.js</span>. Paste the web app config from Firebase there, save, and reload. Nothing else in the page should hold a second copy.</p>
+      <ol class="mt-4 space-y-2 text-sm text-slate-300 list-decimal pl-5">
+        <li>Open <a class="text-sky-400 underline" href="SETUP.md">SETUP.md</a> and follow it from step 1.</li>
+        <li>Project settings → Your apps → Config.</li>
+        <li>Replace the object in firebase-config.js.</li>
+      </ol>`;
+  }
+  if (mode === "signin") {
+    return `
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Staff sign-in</p>
+      <h2 class="text-xl font-bold text-white mt-2">Sign in to the Central Ops Board</h2>
+      <p class="text-sm text-slate-400 mt-2 leading-relaxed">Use the email and password the Managing Director created for you. The board does not open until you sign in.</p>
+      <form id="signin-form" class="mt-5 space-y-3">
+        <div>
+          <label for="signin-email" class="block text-xs font-semibold text-slate-300 mb-1">Email</label>
+          <input id="signin-email" name="email" type="email" autocomplete="username" required class="w-full min-h-11 bg-surface-950 border border-slate-700 rounded-xl px-3.5 text-base text-white focus:outline-none focus:border-brand-500">
+        </div>
+        <div>
+          <label for="signin-password" class="block text-xs font-semibold text-slate-300 mb-1">Password</label>
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" required class="w-full min-h-11 bg-surface-950 border border-slate-700 rounded-xl px-3.5 text-base text-white focus:outline-none focus:border-brand-500">
+        </div>
+        <p id="gate-error" class="hidden text-xs text-red-300 leading-relaxed"></p>
+        <button id="signin-submit" type="submit" class="w-full min-h-11 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-base font-bold">Sign in</button>
+        <button id="btn-forgot" type="button" class="w-full min-h-11 text-sm text-slate-300 hover:text-white">Email me a password reset link</button>
+      </form>`;
+  }
+  if (mode === "claim") {
+    return `
+      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-300">First-time setup</p>
+      <h2 class="text-xl font-bold text-white mt-2">Claim Managing Director access</h2>
+      <p class="text-sm text-slate-300 mt-3 leading-relaxed">You are signed in as <strong class="text-white">${escapeHtml(actor().email)}</strong>. Only this Managing Director login can claim the board, and only once. It does not require a code change. Do this before other staff are added.</p>
+      <label for="claim-name" class="block text-xs font-semibold text-slate-300 mt-4 mb-1">Your name</label>
+      <input id="claim-name" type="text" value="Managing Director" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+      <button id="btn-claim-admin" type="button" class="mt-4 w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-sm font-bold">I am the Managing Director</button>
+      <button id="btn-gate-signout" type="button" class="mt-3 w-full text-xs text-slate-400 hover:text-slate-200">Sign out</button>`;
+  }
+  if (mode === "denied") {
+    return `
+      <p class="text-[11px] font-bold uppercase tracking-wider text-red-300">No board access</p>
+      <h2 class="text-xl font-bold text-white mt-2">This email is not on the staff list</h2>
+      <p class="text-sm text-slate-300 mt-3 leading-relaxed"><strong class="text-white">${escapeHtml(actor().email)}</strong> can sign in, but a Managing Director has not added it. Ask them to open Staff on the board and add this email. You will not see tickets until then.</p>
+      <button id="btn-gate-signout" type="button" class="mt-5 w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-sm font-semibold">Sign out</button>`;
+  }
+  return `
+    <p class="text-[11px] font-bold uppercase tracking-wider text-red-300">Cloud setup</p>
+    <h2 class="text-xl font-bold text-white mt-2">${escapeHtml(SYNC[mode]?.label || "Not connected")}</h2>
+    <p class="text-sm text-slate-300 mt-3 leading-relaxed">${escapeHtml(SYNC[mode]?.banner || SYNC[mode]?.detail || "")}</p>
+    <p class="text-sm mt-3"><a class="text-sky-400 underline" href="SETUP.md">Open SETUP.md</a></p>
+    ${auth?.currentUser ? `<button id="btn-gate-signout" type="button" class="mt-4 text-xs text-slate-400 hover:text-slate-200">Sign out</button>` : ""}`;
+}
+
+function showInlineError(message) {
+  const el = $("gate-error");
+  if (!el) {
+    showToast(message, "error");
+    return;
+  }
+  el.textContent = message;
+  el.classList.remove("hidden");
+}
+
+function showApp() {
+  gateMode = "app";
+  $("gate-screen").classList.add("hidden");
+  $("app-shell").classList.remove("hidden");
+  $("app-controls").classList.remove("hidden");
+  $("app-controls").classList.add("flex");
+}
+
+function applyRoleChrome() {
+  const write = canWriteRole();
+  const admin = currentRole === "admin";
+  document.querySelectorAll(".needs-write").forEach((el) => el.classList.toggle("force-hidden", !write));
+  document.querySelectorAll(".needs-admin").forEach((el) => el.classList.toggle("force-hidden", !admin));
+  const name = currentDisplayName || actor().email;
+  const sessionName = $("session-name");
+  const sessionEmail = $("session-email");
+  if (sessionName) sessionName.textContent = name;
+  if (sessionEmail) sessionEmail.textContent = `${roleLabel(currentRole)} · ${actor().email}`;
+  const mobile = $("mobile-session");
+  if (mobile) mobile.textContent = `${name} · ${roleLabel(currentRole)} · ${actor().email}`;
+  const diagUser = $("diag-user");
+  if (diagUser && auth?.currentUser) diagUser.textContent = `${name} · ${roleLabel(currentRole)} · ${actor().email}`;
+}
+
+function stopListeners() {
+  [unsubTickets, unsubProfile, unsubBoot, unsubStaff].forEach((unsub) => { if (unsub) unsub(); });
+  unsubTickets = null;
+  unsubProfile = null;
+  unsubBoot = null;
+  unsubStaff = null;
+}
+
+function decideAccess() {
+  if (!access.profileReady || !access.bootstrapReady) {
+    showGate("loading");
+    setSync("connecting");
+    return;
+  }
+  const err = access.profileError || access.bootstrapError;
+  if (err) {
+    handleCloudError(err);
+    const code = String(err.code || "");
+    if (code.includes("permission-denied")) showGate("rules");
+    else if (code.includes("unavailable") || code.includes("network")) showGate("network");
+    else if (code.includes("not-found") || code.includes("failed-precondition")) showGate("baddatabase");
+    else showGate("network");
+    return;
+  }
+  if (access.profile && ["admin", "coordinator", "viewer"].includes(access.profile.role)) {
+    enterApp(access.profile.role, access.profile.displayName);
+    return;
+  }
+  const email = actor().email;
+  if (access.bootstrap && access.bootstrap.email === email) {
+    enterApp("admin", access.bootstrap.displayName);
+    return;
+  }
+  appEntered = false;
+  if (!access.bootstrap) {
+    showGate(isMdClaimEmail(email) ? "claim" : "denied");
+    setSync("staff");
+    return;
+  }
+  showGate("denied");
+  setSync("staff");
+}
+
+function enterApp(role, displayName) {
+  currentRole = role;
+  currentDisplayName = displayName || actor().email;
+  const first = !appEntered;
+  appEntered = true;
+  showApp();
+  applyRoleChrome();
+  if (first) {
+    renderApp();
+    setSync("connecting");
+    startTicketListener();
+    if (role === "admin") watchStaff();
+  }
+}
+
+function watchAccess(user) {
+  if (unsubProfile) unsubProfile();
+  if (unsubBoot) unsubBoot();
+  access.profileReady = false;
+  access.bootstrapReady = false;
+  access.profile = null;
+  access.bootstrap = null;
+  access.profileError = null;
+  access.bootstrapError = null;
+  const email = user.email.toLowerCase();
+  unsubProfile = onSnapshot(allowRef(email), (snap) => {
+    access.profileReady = true;
+    access.profileError = null;
+    access.profile = snap.exists() ? snap.data() : null;
+    if (access.profile?.displayName) currentDisplayName = access.profile.displayName;
+    decideAccess();
+  }, (error) => {
+    access.profileReady = true;
+    access.profileError = error;
+    decideAccess();
+  });
+  unsubBoot = onSnapshot(bootRef(), (snap) => {
+    access.bootstrapReady = true;
+    access.bootstrapError = null;
+    access.bootstrap = snap.exists() ? snap.data() : null;
+    decideAccess();
+  }, (error) => {
+    access.bootstrapReady = true;
+    access.bootstrapError = error;
+    decideAccess();
+  });
+}
+
+let ticketListenAttempt = 0;
+
+function startTicketListener() {
+  if (unsubTickets) unsubTickets();
+  const attempt = ++ticketListenAttempt;
+  unsubTickets = onSnapshot(ticketCollection(), (snap) => {
+    ticketListenAttempt = 0;
+    const rows = [];
+    snap.forEach((docSnap) => rows.push({ id: docSnap.id, ...docSnap.data() }));
+    rows.sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+    tickets = rows;
+    lastSync = new Date();
+    const stamp = $("diag-last-sync");
+    if (stamp) stamp.textContent = lastSync.toLocaleTimeString();
+    setSync("connected");
+    renderApp();
+    if (canWriteRole()) rows.forEach((row) => { migrateOne(row); });
+  }, (error) => {
+    console.error(error);
+    if (attempt < 5 && auth?.currentUser) {
+      setTimeout(() => startTicketListener(), 400 * attempt);
+      return;
+    }
+    handleCloudError(error);
+  });
+}
+
+async function migrateOne(ticket) {
+  if (!canWriteRole() || migrationAttempted.has(ticket.id)) return;
+  if (!migrationPatch(ticket)) return;
+  migrationAttempted.add(ticket.id);
+  const who = actor();
+  const now = new Date().toISOString();
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ticketRef(ticket.id));
+      if (!snap.exists()) return;
+      const server = snap.data();
+      const patch = migrationPatch({ id: snap.id, ...server });
+      if (!patch) return;
+      if (!server.id) patch.id = snap.id;
+      const summary = patch.columnId
+        ? `Rev. 1 migration: ${stageName(server.columnId)} → ${stageName(patch.columnId)} (no fields removed)`
+        : "Rev. 1 migration: old Completed kept and marked legacy (no fields removed)";
+      const prior = Array.isArray(server.history) ? server.history : [];
+      tx.update(ticketRef(ticket.id), {
+        ...patch,
+        updatedAt: now,
+        updatedByEmail: who.email,
+        updatedByName: who.name,
+        history: [...prior.slice(-39), { at: now, byEmail: who.email, byName: who.name, summary }]
+      });
+    });
+  } catch (err) {
+    console.error("Rev. 1 migration skipped for", ticket.id, err);
+  }
+}
+
+async function allocateBizId() {
+  return runTransaction(db, async (tx) => {
+    const ref = counterRef();
+    const snap = await tx.get(ref);
+    const floor = maxBizNumber(tickets.map((t) => t.id)) + 1;
+    const stored = snap.exists() ? Number(snap.data().next) || 0 : 0;
+    const next = Math.max(stored, floor);
+    tx.set(ref, { next: next + 1 }, { merge: true });
+    return formatBizId(next);
+  });
+}
+
+async function persistTicket(before, draft) {
+  const now = new Date().toISOString();
+  const who = actor();
+  const next = { ...draft };
+  if (String(next.emergencyApprover || "").trim() && !next.emergencyApprovedAt) next.emergencyApprovedAt = now;
+  if (next.columnId === "BLOCKED") {
+    next.isBlocked = true;
+    if (!next.blockedAt) next.blockedAt = now;
+  } else {
+    next.isBlocked = false;
+  }
+  if (next.columnId === "RETURNED") next.missingItems = returnedItems(next);
+  next.intakeSatisfied = intakeMissing(next).length === 0;
+  next.updatedAt = now;
+  next.updatedByEmail = who.email;
+  next.updatedByName = who.name;
+
+  const gate = validateDraft(before, next);
+  if (!gate.ok) return { ok: false, gate };
+
+  if (!before) {
+    const id = await allocateBizId();
+    next.id = id;
+    next.createdAt = now;
+    next.createdByEmail = who.email;
+    next.createdByName = who.name;
+    next.history = [{ at: now, byEmail: who.email, byName: who.name, summary: "Created the ticket" }];
+    await setDoc(ticketRef(id), cleanDoc(next));
+    return { ok: true, id, skipped: [] };
+  }
+
+  const entry = { at: now, byEmail: who.email, byName: who.name, summary: historySummary(before, next) };
+  const skipped = await runTransaction(db, async (tx) => {
+    const ref = ticketRef(before.id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      const missing = new Error("This ticket was deleted.");
+      missing.code = "missing";
+      throw missing;
+    }
+    const server = snap.data();
+    const { patch, skipped: skippedKeys } = mergePatch(
+      server,
+      before,
+      next,
+      MUTABLE_KEYS.filter((key) => key !== "intakeSatisfied")
+    );
+    const merged = { ...server, ...patch };
+    patch.intakeSatisfied = intakeMissing(merged).length === 0;
+    patch.updatedAt = now;
+    patch.updatedByEmail = who.email;
+    patch.updatedByName = who.name;
+    if (!server.id) patch.id = before.id;
+    const prior = Array.isArray(server.history) ? server.history : [];
+    patch.history = [...prior.slice(-39), entry];
+    tx.update(ref, cleanDoc(patch));
+    return skippedKeys;
+  });
+  return { ok: true, id: before.id, skipped };
+}
+
+function watchStaff() {
+  if (unsubStaff) unsubStaff();
+  unsubStaff = onSnapshot(collection(db, "artifacts", APP_ID, "public", "data", "allowlist"), (snap) => {
+    staffRows = [];
+    snap.forEach((docSnap) => staffRows.push({ id: docSnap.id, ...docSnap.data() }));
+    staffRows.sort((a, b) => a.id.localeCompare(b.id));
+    renderStaff();
+  }, (err) => console.error(err));
+}
+
+function renderStaff() {
+  const list = $("staff-list");
+  if (!list) return;
+  if (!staffRows.length) {
+    list.innerHTML = `<li class="text-slate-500">No staff entries yet.</li>`;
+    return;
+  }
+  const mine = actor().email;
+  list.innerHTML = staffRows.map((row) => `
+    <li class="flex items-center justify-between gap-2 bg-surface-950 border border-slate-800 rounded-xl px-3 py-2">
+      <div>
+        <div class="font-semibold text-slate-100">${escapeHtml(row.displayName || row.email)}</div>
+        <div class="text-[11px] text-slate-400">${escapeHtml(row.email)} · ${escapeHtml(roleLabel(row.role))}</div>
+      </div>
+      ${row.email === mine ? "" : `<button type="button" data-remove-staff="${escapeHtml(row.email)}" class="text-[11px] text-red-300 hover:text-red-200">Remove</button>`}
+    </li>
+  `).join("");
+}
+
+async function addStaff(event) {
+  event.preventDefault();
+  const email = $("staff-email").value.trim().toLowerCase();
+  const name = $("staff-name").value.trim().slice(0, 79);
+  const role = $("staff-role").value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showToast("Enter a normal email address.", "warning");
+    return;
+  }
+  try {
+    await setDoc(allowRef(email), {
+      email,
+      role,
+      displayName: name || email,
+      createdAt: new Date().toISOString()
+    });
+    $("staff-form").reset();
+    showToast(`${email} is on the staff list as ${roleLabel(role)}. They still need an email login under Authentication → Users.`, "success");
+  } catch (err) {
+    showToast(plainWriteError(err), "error");
+  }
+}
+
+function sampleDrafts() {
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  const partialSales = checklistFor("SALES").map((item, index) => ({ ...item, done: index > 0 && index < 4 }));
+  return [
+    {
+      title: "Vertis North site access — intake incomplete",
+      client: "Vertis North Tower",
+      sourceDept: "SALES",
+      targetDept: "ADMIN",
+      coordinator: "SC1",
+      priority: "P2",
+      columnId: "INTAKE",
+      sourceEmail: "Gmail: Vertis North gate pass request",
+      description: "Sales sent the site. Signed agreement and the TC capacity check are still missing.",
+      checklist: partialSales,
+      isBlocked: false,
+      blockingParty: "",
+      blockerReason: "",
+      unblockBy: "",
+      emergencyApprover: "",
+      cocaReceived: false,
+      cocaReceivedAt: "",
+      rfbSubmitted: false,
+      rfbSubmittedAt: ""
+    },
+    {
+      title: "Deposit receipt missing — Ortigas billing",
+      client: "Ortigas Data Center",
+      sourceDept: "FINANCE",
+      targetDept: "SALES",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "RETURNED",
+      sourceEmail: "Gmail: Ortigas deposit follow-up",
+      description: "Returned to Finance until the deposit receipt is attached.",
+      checklist: checklistFor("FINANCE").map((item) => ({ ...item, done: item.label !== "Deposit Receipt" })),
+      isBlocked: false,
+      blockingParty: "",
+      blockerReason: "",
+      unblockBy: "",
+      emergencyApprover: "",
+      cocaReceived: false,
+      cocaReceivedAt: "",
+      rfbSubmitted: false,
+      rfbSubmittedAt: ""
+    },
+    {
+      title: "BGC switchgear — accepted, waiting on GANTT",
+      client: "BGC Corporate Plaza",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "SC3",
+      priority: "P2",
+      columnId: "QUEUED",
+      sourceEmail: "Gmail: BGC milestone pack",
+      description: "Tech inputs are complete. Queued for the engineer schedule.",
+      checklist: checklistFor("TECH").map((item) => ({ ...item, done: true })),
+      isBlocked: false,
+      blockingParty: "",
+      blockerReason: "",
+      unblockBy: "",
+      emergencyApprover: "",
+      cocaReceived: false,
+      cocaReceivedAt: "",
+      rfbSubmitted: false,
+      rfbSubmittedAt: ""
+    },
+    {
+      title: "Makati feeder BOQ in execution",
+      client: "Makati Feeder Line",
+      sourceDept: "SALES",
+      targetDept: "TECH",
+      coordinator: "TC",
+      priority: "P2",
+      columnId: "IN_PROGRESS",
+      sourceEmail: "Gmail: Makati feeder award",
+      description: "Crew is on the BOQ. Owner is the tech coordinator.",
+      checklist: checklistFor("SALES").map((item) => ({ ...item, done: true })),
+      isBlocked: false,
+      blockingParty: "",
+      blockerReason: "",
+      unblockBy: "",
+      emergencyApprover: "",
+      cocaReceived: false,
+      cocaReceivedAt: "",
+      rfbSubmitted: false,
+      rfbSubmittedAt: ""
+    },
+    {
+      title: "Gate pass held by site admin",
+      client: "Vertis North Tower",
+      sourceDept: "ADMIN",
+      targetDept: "ADMIN",
+      coordinator: "SC1",
+      priority: "P1",
+      columnId: "BLOCKED",
+      sourceEmail: "Gmail: Vertis safety permit",
+      description: "Work is ready. Site admin has not released the gate pass.",
+      checklist: checklistFor("ADMIN").map((item) => ({ ...item, done: true })),
+      isBlocked: true,
+      blockingParty: "Site admin — Vertis North",
+      blockerReason: "Gate pass not released",
+      unblockBy: todayISO(),
+      blockedAt: hoursAgo(50),
+      emergencyApprover: "",
+      cocaReceived: false,
+      cocaReceivedAt: "",
+      rfbSubmitted: false,
+      rfbSubmittedAt: ""
+    },
+    {
+      title: "Ortigas milestone 2 — COCA and RFB done",
+      client: "Ortigas Data Center",
+      sourceDept: "TECH",
+      targetDept: "FINANCE",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "DONE",
+      sourceEmail: "Gmail: Ortigas COCA signed",
+      description: "Signed COCA is in, and the RFB was sent to Finance.",
+      checklist: checklistFor("TECH").map((item) => ({ ...item, done: true })),
+      isBlocked: false,
+      blockingParty: "",
+      blockerReason: "",
+      unblockBy: "",
+      emergencyApprover: "",
+      cocaReceived: true,
+      cocaReceivedAt: todayISO(),
+      rfbSubmitted: true,
+      rfbSubmittedAt: todayISO()
+    }
+  ];
+}
+
+function visibleTickets() {
+  return tickets.map(displayTicket);
+}
+
+function getFilteredTickets() {
+  const q = $("search-input").value.trim().toLowerCase();
+  const dept = $("filter-dept").value;
+  const coord = $("filter-coord").value;
+  const prio = $("filter-priority").value;
+  const hasAny = q || dept !== "ALL" || coord !== "ALL" || prio !== "ALL" || filterBlockersOnly || standupFocusMode;
+  $("btn-clear-filters").classList.toggle("hidden", !hasAny);
+  return visibleTickets().filter((t) => {
+    const hay = `${t.id} ${t.title} ${t.client || ""} ${t.description || ""} ${t.blockerReason || ""} ${t.blockingParty || ""}`.toLowerCase();
+    if (q && !hay.includes(q)) return false;
+    if (dept !== "ALL" && t.sourceDept !== dept && t.targetDept !== dept) return false;
+    if (coord !== "ALL" && t.coordinator !== coord) return false;
+    if (prio !== "ALL" && t.priority !== prio) return false;
+    if (filterBlockersOnly && t.columnId !== "BLOCKED" && !t.isBlocked) return false;
+    if (standupFocusMode && t.priority !== "P1" && t.columnId !== "BLOCKED" && !t.isBlocked) return false;
+    return true;
+  });
+}
+
+function renderStats() {
+  const rows = visibleTickets();
+  const active = rows.filter((t) => t.columnId !== "DONE").length;
+  const p1 = rows.filter((t) => t.priority === "P1" && t.columnId !== "DONE").length;
+  const blocked = rows.filter((t) => t.columnId === "BLOCKED");
+  const escalated = blocked.filter((t) => isEscalated(t)).length;
+  $("stat-active").textContent = active;
+  $("stat-p1").textContent = p1;
+  $("stat-blocked").textContent = blocked.length;
+  $("stat-done").textContent = rows.filter((t) => t.columnId === "DONE").length;
+  const esc = $("stat-escalated");
+  if (escalated) {
+    esc.textContent = `${escalated} escalated to MD (over 48h)`;
+    esc.classList.remove("hidden");
+  } else {
+    esc.classList.add("hidden");
+  }
+}
+
+function renderMobileColumnTabs(filtered) {
+  const container = $("mobile-col-tabs");
+  if (currentView === "list") {
+    container.classList.add("hidden");
+    return;
+  }
+  container.classList.remove("hidden");
+  const allActive = mobileActiveColumn === "ALL";
+  let html = `<button type="button" data-mob-col="ALL" class="min-h-11 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 ${allActive ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}">All (${filtered.length})</button>`;
+  COLUMNS.forEach((col) => {
+    const count = filtered.filter((t) => t.columnId === col.id).length;
+    const active = mobileActiveColumn === col.id;
+    html += `<button type="button" data-mob-col="${col.id}" class="min-h-11 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${active ? "bg-brand-600 text-white shadow" : "bg-surface-900 text-slate-300 border border-slate-800"}"><span class="w-1.5 h-1.5 rounded-full ${active ? "bg-white" : col.dot}"></span>${col.short} (${count})</button>`;
+  });
+  container.innerHTML = html;
+}
+
+function allowDrag() {
+  return canWriteRole() && !window.matchMedia("(pointer: coarse)").matches;
+}
+
+function stageOptions(selected) {
+  return COLUMNS.map((col) => `<option value="${col.id}" ${selected === col.id ? "selected" : ""}>${escapeHtml(col.full)}</option>`).join("");
+}
+
+function stageSelectHtml(ticketId, selected) {
+  const write = canWriteRole();
+  return `<label class="block">
+    <span class="block text-[11px] font-semibold text-slate-400 mb-1">Move to stage</span>
+    <select data-inline-stage="${escapeHtml(ticketId)}" ${write ? "" : "disabled"} aria-label="Move ${escapeHtml(ticketId)} to stage" class="w-full min-h-11 rounded-xl bg-surface-950 border border-slate-700 px-3 text-base text-slate-100">
+      ${stageOptions(selected)}
+    </select>
+  </label>`;
+}
+
+function renderCardHTML(t) {
+  const prioBorder = t.priority === "P1" ? "border-l-red-500" : t.priority === "P2" ? "border-l-amber-400" : "border-l-blue-400";
+  const prioBadge = t.priority === "P1"
+    ? "bg-red-500/15 text-red-300 border-red-500/35"
+    : t.priority === "P2"
+      ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+      : "bg-blue-500/15 text-blue-300 border-blue-500/35";
+  const srcStyle = DEPT_STYLES[t.sourceDept] || "bg-slate-800 text-slate-300 border-slate-700";
+  const tgtStyle = DEPT_STYLES[t.targetDept] || "bg-slate-800 text-slate-300 border-slate-700";
+  const checklist = Array.isArray(t.checklist) ? t.checklist : [];
+  const required = checklist.filter((item) => !item.legacy);
+  const doneCount = required.filter((item) => item.done).length;
+  const write = canWriteRole();
+  const blockedLine = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
+  const escalated = isEscalated(t);
+  const missing = t.columnId === "RETURNED" && Array.isArray(t.missingItems) ? t.missingItems : [];
+  return `
+    <article draggable="${allowDrag() ? "true" : "false"}" data-ticket-card="${escapeHtml(t.id)}"
+      class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} border-l-[3px] ${prioBorder} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono text-slate-400">${escapeHtml(t.id)}</span>
+        <div class="flex items-center gap-1">
+          ${t.legacyCompleted && t.columnId === "DONE" ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-700 text-slate-200 border border-slate-600">Legacy</span>` : ""}
+          ${escalated ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-red-600 text-white">Escalated to MD</span>` : ""}
+          <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${prioBadge}">${escapeHtml(t.priority || "—")}</span>
+          <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-surface-800 text-slate-200 border border-slate-700">${escapeHtml(t.coordinator || "—")}</span>
+        </div>
+      </div>
+      <div>
+        <h3 class="text-xs font-bold text-slate-100 leading-snug">${escapeHtml(t.title)}</h3>
+        ${t.client ? `<p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(t.client)}</p>` : ""}
+      </div>
+      <div class="flex items-center gap-1.5 text-[10px]">
+        <span class="px-1.5 py-0.5 rounded-md font-semibold border ${srcStyle}">${escapeHtml(t.sourceDept || "—")}</span>
+        <i class="fa-solid fa-arrow-right text-[9px] text-slate-500"></i>
+        <span class="px-1.5 py-0.5 rounded-md font-semibold border ${tgtStyle}">${escapeHtml(t.targetDept || "—")}</span>
+      </div>
+      ${required.length ? `<div class="flex items-center gap-2"><div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="h-full ${doneCount === required.length ? "bg-emerald-400" : "bg-sky-400"}" style="width:${Math.round((doneCount / required.length) * 100)}%"></div></div><span class="text-[10px] font-mono text-slate-400">${doneCount}/${required.length}</span></div>` : ""}
+      ${missing.length ? `<ul class="text-[10px] text-fuchsia-200 bg-fuchsia-950/40 border border-fuchsia-500/30 rounded-lg px-2 py-1.5 space-y-0.5">${missing.map((item) => `<li>• ${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+      ${t.columnId === "BLOCKED" ? `<div class="px-2 py-1.5 bg-red-950/60 border border-red-500/35 rounded-lg text-[10px] text-red-100 space-y-0.5"><div class="font-semibold">${escapeHtml(t.blockingParty || "Blocking party not named")}</div><div>${escapeHtml(t.blockerReason || "")}</div><div class="text-red-200">${escapeHtml(blockedLine)}${t.unblockBy ? ` · target ${escapeHtml(t.unblockBy)}` : ""}</div></div>` : ""}
+      ${t.updatedByName ? `<p class="text-[10px] text-slate-500">Updated by ${escapeHtml(t.updatedByName)}</p>` : ""}
+      ${write ? `<div class="pt-2 border-t border-slate-800/80 space-y-2">
+        ${stageSelectHtml(t.id, t.columnId)}
+        <div class="flex items-center gap-2">
+          <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 flex-1 px-3 bg-surface-800 hover:bg-surface-700 text-slate-100 rounded-xl text-sm font-semibold border border-slate-700" title="Edit">Edit</button>
+          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 px-3 text-slate-300 hover:text-red-300 rounded-xl border border-slate-700" title="Delete" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
+        </div>
+      </div>` : ""}
+    </article>`;
+}
+
+function renderBoard(filtered) {
+  const container = $("board-container");
+  container.innerHTML = "";
+  const write = canWriteRole();
+  COLUMNS.forEach((col) => {
+    const colTickets = filtered.filter((t) => t.columnId === col.id);
+    const narrow = window.innerWidth < 1400;
+    const hiddenOnMobile = narrow && mobileActiveColumn !== "ALL" && mobileActiveColumn !== col.id;
+    const colEl = document.createElement("div");
+    colEl.dataset.columnId = col.id;
+    colEl.className = `kanban-col w-full min-w-0 bg-surface-900/75 rounded-2xl border ${col.accent} p-3 flex flex-col ${hiddenOnMobile ? "hidden" : "flex"}`;
+    colEl.innerHTML = `
+      <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800/90 gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(col.kicker)}</p>
+          <h2 class="text-[12px] font-bold text-slate-100 leading-tight" title="${escapeHtml(col.full)}">${escapeHtml(col.title)}</h2>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="${col.badge} px-2 py-0.5 rounded-full text-[10px] font-bold font-mono">${colTickets.length}</span>
+          ${write ? `<button type="button" data-quick-add="${col.id}" title="Add to ${escapeHtml(col.full)}" aria-label="Add to ${escapeHtml(col.full)}" class="min-h-11 min-w-11 rounded-xl bg-surface-800 hover:bg-surface-700 text-slate-200"><i class="fa-solid fa-plus"></i></button>` : ""}
+        </div>
+      </div>
+      <div class="flex-1 space-y-2.5 overflow-y-auto min-h-[140px]">
+        ${colTickets.length ? colTickets.map(renderCardHTML).join("") : `<div class="h-24 border border-dashed border-slate-800 rounded-xl flex items-center justify-center text-[11px] text-slate-500">No requests here</div>`}
+      </div>`;
+    if (write) {
+      colEl.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        colEl.classList.add("column-drag-over");
+      });
+      colEl.addEventListener("dragleave", () => colEl.classList.remove("column-drag-over"));
+      colEl.addEventListener("drop", (e) => {
+        e.preventDefault();
+        colEl.classList.remove("column-drag-over");
+        const id = e.dataTransfer.getData("text/plain") || draggedTicketId;
+        if (id) moveTicketToStage(id, col.id);
+      });
+    }
+    container.appendChild(colEl);
+  });
+}
+
+function listCardHTML(t) {
+  const write = canWriteRole();
+  const blockedNote = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
+  return `<article class="bg-surface-950 border border-slate-800 rounded-2xl p-3 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="font-mono text-[11px] text-slate-400">${escapeHtml(t.id)}</span>
+      <span class="text-[11px] font-bold text-slate-200">${escapeHtml(t.priority || "—")} · ${escapeHtml(t.coordinator || "—")}</span>
+    </div>
+    <h3 class="text-sm font-bold text-slate-100">${escapeHtml(t.title)}</h3>
+    <p class="text-xs text-slate-400">${t.client ? `${escapeHtml(t.client)} · ` : ""}${escapeHtml(blockedNote || t.description || "")}</p>
+    <p class="text-[11px] text-slate-500">${escapeHtml(t.sourceDept || "—")} → ${escapeHtml(t.targetDept || "—")}${t.legacyCompleted && t.columnId === "DONE" ? " · Legacy" : ""}</p>
+    ${write ? stageSelectHtml(t.id, t.columnId) : ""}
+    <div class="flex gap-2">
+      ${write ? `<button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 flex-1 rounded-xl bg-surface-800 border border-slate-700 text-sm font-semibold">Edit</button>` : ""}
+      ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 rounded-xl border border-slate-700 text-slate-300" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
+    </div>
+  </article>`;
+}
+
+function renderListView(filtered) {
+  const tbody = $("list-tbody");
+  const cards = $("list-cards");
+  const write = canWriteRole();
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-12 text-center text-slate-500">No matching requests found.</td></tr>`;
+    if (cards) cards.innerHTML = `<p class="py-12 text-center text-slate-500">No matching requests found.</p>`;
+    return;
+  }
+  if (cards) cards.innerHTML = filtered.map(listCardHTML).join("");
+  tbody.innerHTML = filtered.map((t) => {
+    const prioBadge = t.priority === "P1"
+      ? "bg-red-500/15 text-red-300 border-red-500/35"
+      : t.priority === "P2"
+        ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+        : "bg-blue-500/15 text-blue-300 border-blue-500/35";
+    const srcStyle = DEPT_STYLES[t.sourceDept] || "bg-slate-800 text-slate-300 border-slate-700";
+    const tgtStyle = DEPT_STYLES[t.targetDept] || "bg-slate-800 text-slate-300 border-slate-700";
+    const blockedNote = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
+    return `
+      <tr class="hover:bg-surface-850/70">
+        <td class="py-3 px-4 whitespace-nowrap">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-slate-400 text-[11px]">${escapeHtml(t.id)}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${prioBadge}">${escapeHtml(t.priority || "—")}</span>
+            ${t.legacyCompleted && t.columnId === "DONE" ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-700 text-slate-200">Legacy</span>` : ""}
+          </div>
+        </td>
+        <td class="py-3 px-4 max-w-xs">
+          <div class="font-bold text-slate-100 truncate">${escapeHtml(t.title)}</div>
+          <div class="text-[11px] text-slate-400 truncate">${t.client ? `${escapeHtml(t.client)} · ` : ""}${blockedNote ? escapeHtml(blockedNote) : escapeHtml(t.description || "—")}</div>
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          <span class="px-1.5 py-0.5 rounded font-semibold border text-[10px] ${srcStyle}">${escapeHtml(t.sourceDept || "—")}</span>
+          <i class="fa-solid fa-arrow-right text-[9px] text-slate-500 mx-1"></i>
+          <span class="px-1.5 py-0.5 rounded font-semibold border text-[10px] ${tgtStyle}">${escapeHtml(t.targetDept || "—")}</span>
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-surface-800 border border-slate-700 font-semibold text-[11px]">${escapeHtml(t.coordinator || "—")}</span></td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          <select data-inline-stage="${escapeHtml(t.id)}" ${write ? "" : "disabled"} aria-label="Move ${escapeHtml(t.id)} to stage" class="min-h-11 bg-surface-950 border border-slate-700 rounded-lg px-2 text-sm text-slate-200 max-w-[220px]">
+            ${stageOptions(t.columnId)}
+          </select>
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap text-right">
+          ${write ? `<button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 text-slate-200 hover:text-white" aria-label="Edit ${escapeHtml(t.id)}"><i class="fa-solid fa-pen-to-square"></i></button>` : ""}
+          ${currentRole === "admin" ? `<button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" class="min-h-11 min-w-11 text-slate-300 hover:text-red-300" aria-label="Delete ${escapeHtml(t.id)}"><i class="fa-solid fa-trash-can"></i></button>` : ""}
+        </td>
+      </tr>`;
+  }).join("");
+}
+
+function renderApp() {
+  if (!$("search-input")) return;
+  renderStats();
+  const filtered = getFilteredTickets();
+  renderMobileColumnTabs(filtered);
+  if (currentView === "board") {
+    $("kanban-view").classList.remove("hidden");
+    $("list-view").classList.add("hidden");
+    renderBoard(filtered);
+  } else {
+    $("kanban-view").classList.add("hidden");
+    $("list-view").classList.remove("hidden");
+    renderListView(filtered);
+  }
+}
+
+function showGateModal(ticket, target, gate) {
+  pendingGate = { id: ticket.id, stage: target };
+  $("gate-title").textContent = "This move is not allowed yet";
+  $("gate-hint").textContent = gate.hint || "Add the missing items, then try again.";
+  $("gate-missing-list").innerHTML = (gate.missing || []).map((item) => `<li class="flex gap-2"><span class="text-amber-300">•</span><span>${escapeHtml(item)}</span></li>`).join("");
+  $("gate-modal").classList.remove("hidden");
+}
+
+function showFormGate(gate) {
+  const box = $("form-gate-hint");
+  const items = (gate.missing || []).map((item) => `• ${item}`).join("\n");
+  box.textContent = `${gate.hint}\n${items}`;
+  box.classList.remove("hidden");
+  box.scrollIntoView({ block: "nearest" });
+}
+
+async function moveTicketToStage(ticketId, target) {
+  if (!canWriteRole()) {
+    showToast("You have view-only access. Ask the Managing Director if you need to edit tickets.", "warning");
+    renderApp();
+    return;
+  }
+  const before = tickets.find((t) => t.id === ticketId);
+  if (!before) return;
+  const shown = displayTicket(before);
+  if (shown.columnId === target || before.columnId === target) {
+    renderApp();
+    return;
+  }
+  const draft = { ...before, ...stagePatch(before, target, new Date().toISOString()) };
+  const check = canMove(before, target);
+  if (!check.ok) {
+    showGateModal(before, target, check);
+    renderApp();
+    return;
+  }
+  try {
+    const result = await persistTicket(before, draft);
+    if (!result.ok) {
+      showGateModal(before, target, result.gate);
+      renderApp();
+      return;
+    }
+    if (result.skipped.includes("columnId")) {
+      showToast("Someone else already moved this ticket. Your move was not applied. Their other edits were kept.", "warning");
+    } else if (result.skipped.length) {
+      showToast(`Moved ${before.id}. Someone else had changed ${result.skipped.join(", ")}, so those fields were left as they are.`, "warning");
+    } else {
+      showToast(`Moved ${before.id} → ${stageName(target)}`, "success");
+    }
+  } catch (err) {
+    if (String(err?.code || "").includes("unavailable")) handleCloudError(err);
+    showToast(plainWriteError(err), "error");
+    renderApp();
+  }
+}
+
+function syncStageSections() {
+  const stage = $("form-stage").value;
+  const priority = $("form-priority").value;
+  $("blocker-section").classList.toggle("hidden", stage !== "BLOCKED");
+  $("billing-section").classList.toggle("hidden", stage !== "DONE");
+  $("emergency-section").classList.toggle("hidden", priority !== "P1");
+  const raw = editingBaseline;
+  if (stage === "BLOCKED" && raw) {
+    const view = { ...raw, blockedAt: raw.blockedAt, columnId: "BLOCKED" };
+    $("form-blocked-duration").textContent = formatBlocked(view) || "";
+  } else {
+    $("form-blocked-duration").textContent = "";
+  }
+}
+
+function readForm() {
+  const before = editingBaseline;
+  const draft = {
+    ...(before || {}),
+    title: $("form-title").value.trim(),
+    client: $("form-client").value.trim(),
+    sourceDept: $("form-source-dept").value,
+    targetDept: $("form-target-dept").value,
+    coordinator: $("form-coordinator").value,
+    priority: $("form-priority").value,
+    columnId: $("form-stage").value,
+    description: $("form-description").value.trim(),
+    sourceEmail: $("form-source-email").value.trim(),
+    emergencyApprover: $("form-emergency-approver").value.trim(),
+    checklist: editingChecklist.map((item) => ({
+      label: item.label,
+      done: Boolean(item.done),
+      ...(item.legacy ? { legacy: true } : {})
+    })),
+    blockingParty: $("form-blocking-party").value.trim(),
+    blockerReason: $("form-blocker-reason").value.trim(),
+    unblockBy: $("form-unblock-by").value,
+    cocaReceived: $("form-coca").checked,
+    cocaReceivedAt: $("form-coca-date").value,
+    rfbSubmitted: $("form-rfb").checked,
+    rfbSubmittedAt: $("form-rfb-date").value
+  };
+  return draft;
+}
+
+function refreshFormHint() {
+  const gate = validateDraft(editingBaseline, readForm());
+  const box = $("form-gate-hint");
+  if (gate.ok) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    return;
+  }
+  showFormGate(gate);
+}
+
+function renderFormChecklist() {
+  $("form-checklist-items").innerHTML = editingChecklist.map((item, idx) => `
+    <label class="flex items-center gap-3 min-h-11 p-2 rounded-lg bg-surface-900 border border-slate-800 cursor-pointer">
+      <input type="checkbox" data-check-idx="${idx}" ${item.done ? "checked" : ""} class="w-5 h-5 accent-brand-500 shrink-0">
+      <span class="text-[11px] ${item.done ? "text-slate-400 line-through" : "text-slate-200"}">${escapeHtml(item.label)}${item.legacy ? ` <span class="text-slate-500">(kept from earlier checklist)</span>` : ""}</span>
+    </label>
+  `).join("") || `<p class="text-[11px] text-slate-500">Choose Sales, Tech, Finance, or Admin to see that department's mandatory inputs.</p>`;
+}
+
+function renderHistory(ticket) {
+  const audit = $("ticket-audit");
+  const box = $("ticket-history");
+  if (!ticket) {
+    audit.classList.add("hidden");
+    box.classList.add("hidden");
+    return;
+  }
+  const created = ticket.createdByName || ticket.createdByEmail;
+  const updated = ticket.updatedByName || ticket.updatedByEmail;
+  audit.classList.remove("hidden");
+  audit.innerHTML = `
+    <p>${created ? `Created by ${escapeHtml(created)}${ticket.createdAt ? ` · ${escapeHtml(new Date(ticket.createdAt).toLocaleString())}` : ""}` : "Created before sign-in was added."}</p>
+    <p>${updated ? `Last updated by ${escapeHtml(updated)}${ticket.updatedAt ? ` · ${escapeHtml(new Date(ticket.updatedAt).toLocaleString())}` : ""}` : ""}</p>`;
+  const history = Array.isArray(ticket.history) ? [...ticket.history].reverse().slice(0, 8) : [];
+  if (!history.length) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = `<p class="text-[11px] font-bold text-slate-300">History</p>` + history.map((entry) => `
+    <p class="text-[11px] text-slate-400"><span class="text-slate-200">${escapeHtml(entry.byName || entry.byEmail || "Staff")}</span> · ${escapeHtml(entry.summary || "Saved")} · ${entry.at ? escapeHtml(new Date(entry.at).toLocaleString()) : ""}</p>
+  `).join("");
+}
+
+function openTicketModal(ticketId = null, presetStage = null) {
+  if (!canWriteRole()) {
+    showToast("You have view-only access.", "warning");
+    return;
+  }
+  const form = $("ticket-form");
+  form.reset();
+  $("form-gate-hint").classList.add("hidden");
+  if (ticketId) {
+    const raw = tickets.find((t) => t.id === ticketId);
+    if (!raw) return;
+    editingBaseline = JSON.parse(JSON.stringify(raw));
+    const view = displayTicket(raw);
+    $("ticket-id").value = raw.id;
+    $("modal-title").innerHTML = `<i class="fa-solid fa-pen-to-square text-brand-400"></i> Edit <span class="font-mono text-xs text-slate-400">${escapeHtml(raw.id)}</span>`;
+    $("form-title").value = raw.title || "";
+    $("form-client").value = raw.client || "";
+    $("form-source-email").value = raw.sourceEmail || "";
+    $("form-source-dept").value = raw.sourceDept || "SALES";
+    $("form-target-dept").value = raw.targetDept || "TECH";
+    $("form-stage").value = presetStage || view.columnId || "INTAKE";
+    $("form-coordinator").value = raw.coordinator || "SC1";
+    $("form-priority").value = raw.priority || "P2";
+    $("form-description").value = raw.description || "";
+    $("form-emergency-approver").value = raw.emergencyApprover || "";
+    $("form-blocking-party").value = raw.blockingParty || "";
+    $("form-blocker-reason").value = raw.blockerReason || "";
+    $("form-unblock-by").value = raw.unblockBy || "";
+    $("form-coca").checked = Boolean(raw.cocaReceived);
+    $("form-coca-date").value = raw.cocaReceivedAt || "";
+    $("form-rfb").checked = Boolean(raw.rfbSubmitted);
+    $("form-rfb-date").value = raw.rfbSubmittedAt || "";
+    editingChecklist = mergeChecklist(raw.sourceDept || "SALES", raw.checklist);
+    renderHistory(raw);
+  } else {
+    editingBaseline = null;
+    $("ticket-id").value = "";
+    $("modal-title").innerHTML = `<i class="fa-solid fa-square-plus text-brand-400"></i> New BizOps Request`;
+    $("form-stage").value = presetStage || "INTAKE";
+    $("form-priority").value = "P2";
+    $("form-source-dept").value = "SALES";
+    $("form-target-dept").value = "TECH";
+    editingChecklist = mergeChecklist("SALES", []);
+    renderHistory(null);
+  }
+  syncStageSections();
+  renderFormChecklist();
+  $("ticket-modal").classList.remove("hidden");
+  $("form-title").focus();
+}
+
+async function handleTicketSubmit(event) {
+  event.preventDefault();
+  if (!canWriteRole()) return;
+  const draft = readForm();
+  const gate = validateDraft(editingBaseline, draft);
+  if (!gate.ok) {
+    showFormGate(gate);
+    return;
+  }
+  const button = $("btn-save-ticket");
+  button.disabled = true;
+  try {
+    const result = await persistTicket(editingBaseline, draft);
+    if (!result.ok) {
+      showFormGate(result.gate);
+      return;
+    }
+    closeModal("ticket-modal");
+    if (result.skipped.length) {
+      showToast(`Saved ${result.id}. Someone else changed ${result.skipped.join(", ")} while you were editing, so those fields were left as they are.`, "warning");
+    } else {
+      showToast(editingBaseline ? `Updated ${result.id} for everyone.` : `Created ${result.id} and synced it.`, "success");
+    }
+  } catch (err) {
+    if (String(err?.code || "").includes("unavailable")) handleCloudError(err);
+    showToast(plainWriteError(err), "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openMoveModal(ticketId) {
+  const raw = tickets.find((t) => t.id === ticketId);
+  if (!raw) return;
+  const view = displayTicket(raw);
+  $("move-modal-subtitle").textContent = `${raw.id} · ${raw.title}`;
+  $("move-modal-options").innerHTML = COLUMNS.map((col) => {
+    const current = view.columnId === col.id;
+    return `<button type="button" data-exec-move="${col.id}" data-move-ticket="${escapeHtml(raw.id)}" class="w-full min-h-12 text-left px-3 rounded-xl border text-sm font-semibold flex items-center justify-between ${current ? "bg-brand-600/20 border-brand-500 text-brand-300" : "bg-surface-950 border-slate-800 text-slate-200 hover:bg-surface-800"}"><span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${col.dot}"></span>${escapeHtml(col.full)}</span>${current ? `<i class="fa-solid fa-check"></i>` : ""}</button>`;
+  }).join("");
+  $("move-modal").classList.remove("hidden");
+}
+
+function openConfirm(title, message, okLabel, onConfirm) {
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("btn-confirm-ok").textContent = okLabel || "Confirm";
+  pendingConfirm = onConfirm;
+  $("confirm-modal").classList.remove("hidden");
+}
+
+function closeModal(modalId) {
+  $(modalId).classList.add("hidden");
+}
+
+async function deleteTicket(ticketId) {
+  if (currentRole !== "admin") {
+    showToast("Only the Managing Director can delete a ticket.", "warning");
+    return;
+  }
+  const previous = tickets.slice();
+  tickets = tickets.filter((t) => t.id !== ticketId);
+  renderApp();
+  try {
+    await deleteDoc(ticketRef(ticketId));
+    showToast(`${ticketId} deleted for everyone.`, "info");
+  } catch (err) {
+    tickets = previous;
+    renderApp();
+    showToast(plainWriteError(err), "error");
+  }
+}
+
+async function runCloudSelfTest() {
+  const output = $("selftest-output");
+  const button = $("btn-run-selftest");
+  output.classList.remove("hidden");
+  output.className = "p-3 rounded-xl border text-[11px] leading-relaxed bg-slate-950 border-slate-700 text-slate-300";
+  output.textContent = "Writing a private ping, reading it back, then deleting it…";
+  button.disabled = true;
+  if (!db || !auth?.currentUser) {
+    output.className = "p-3 rounded-xl border text-[11px] leading-relaxed bg-red-950/50 border-red-500/40 text-red-200";
+    output.textContent = "Sign in first. The self-test does not run for a signed-out browser.";
+    button.disabled = false;
+    return;
+  }
+  const ref = diagRef(auth.currentUser.uid);
+  try {
+    await setDoc(ref, { at: new Date().toISOString(), by: actor().email, ping: true });
+    const snap = await getDoc(ref);
+    await deleteDoc(ref);
+    if (!snap.exists()) throw new Error("The ping write did not show up on a read.");
+    output.className = "p-3 rounded-xl border text-[11px] leading-relaxed bg-emerald-950/50 border-emerald-500/40 text-emerald-200";
+    output.textContent = "Passed. This login can write and read its own diagnostic record, and the ping was deleted. No ticket was changed.";
+    setSync("connected");
+  } catch (err) {
+    output.className = "p-3 rounded-xl border text-[11px] leading-relaxed bg-red-950/50 border-red-500/40 text-red-200";
+    output.textContent = plainWriteError(err);
+    if (String(err?.code || "").includes("permission-denied") || String(err?.code || "").includes("unavailable") || String(err?.code || "").includes("not-found")) {
+      handleCloudError(err);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function copyRules() {
+  try {
+    const response = await fetch("firestore.rules");
+    if (!response.ok) throw new Error("missing");
+    const text = await response.text();
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else copyTextFallback(text);
+    showToast("Copied the security rules. In Firebase open Databases & Storage → Firestore → Rules, paste over the editor, and click Publish.", "success");
+  } catch (_) {
+    showToast("Could not copy automatically. Open the firestore.rules file in this project and paste it into Firestore → Rules → Publish.", "warning");
+  }
+}
+
+function copyTextFallback(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand("copy"); } catch (_) { /* ignore */ }
+  area.remove();
+}
+
+function exportBackupJSON() {
+  const blob = new Blob([JSON.stringify(tickets, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `mcps-bizops-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast("Backup JSON downloaded. Existing cloud tickets were not changed.", "success");
+}
+
+function updateTimerUI() {
+  const mins = Math.floor(standupSeconds / 60);
+  const secs = standupSeconds % 60;
+  const display = $("standup-timer-display");
+  const bar = $("standup-progress-bar");
+  display.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  bar.style.width = `${(standupSeconds / 600) * 100}%`;
+  if (standupSeconds <= 120) {
+    display.className = "px-3.5 py-2 bg-red-600/25 border border-red-500/60 rounded-xl font-mono text-xl font-bold text-red-200 min-w-[92px] text-center tracking-wider animate-pulse";
+    bar.className = "h-full bg-red-400 transition-all duration-1000";
+  } else {
+    display.className = "px-3.5 py-2 bg-indigo-600/25 border border-indigo-500/50 rounded-xl font-mono text-xl font-bold text-indigo-100 min-w-[92px] text-center tracking-wider";
+    bar.className = "h-full bg-indigo-400 transition-all duration-1000";
+  }
+}
+
+function playSoftChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.14);
+      osc.stop(ctx.currentTime + i * 0.14 + 0.55);
+    });
+  } catch (_) { /* autoplay can block the chime */ }
+}
+
+function toggleStandupTimer() {
+  const button = $("btn-timer-toggle");
+  if (isTimerRunning) {
+    clearInterval(standupInterval);
+    isTimerRunning = false;
+    button.textContent = "Resume";
+    return;
+  }
+  isTimerRunning = true;
+  button.textContent = "Pause";
+  standupInterval = setInterval(() => {
+    if (standupSeconds > 0) {
+      standupSeconds -= 1;
+      updateTimerUI();
+      return;
+    }
+    clearInterval(standupInterval);
+    isTimerRunning = false;
+    button.textContent = "Start Timer";
+    playSoftChime();
+    showToast("10-minute standup is done.", "info");
+  }, 1000);
+}
+
+function resetStandupTimer() {
+  clearInterval(standupInterval);
+  isTimerRunning = false;
+  standupSeconds = 600;
+  $("btn-timer-toggle").textContent = "Start Timer";
+  updateTimerUI();
+}
+
+function setViewMode(mode) {
+  currentView = mode;
+  const boardOn = mode === "board";
+  $("btn-view-board").className = boardOn
+    ? "min-h-11 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5"
+    : "min-h-11 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5";
+  $("btn-view-list").className = boardOn
+    ? "min-h-11 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5"
+    : "min-h-11 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5";
+  $("btn-mob-view-board").className = boardOn
+    ? "min-h-11 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5"
+    : "min-h-11 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5";
+  $("btn-mob-view-list").className = boardOn
+    ? "min-h-11 rounded-xl text-xs font-medium bg-surface-950 text-slate-400 border border-slate-800 flex items-center justify-center gap-1.5"
+    : "min-h-11 rounded-xl text-xs font-semibold bg-slate-800 text-white border border-slate-700 flex items-center justify-center gap-1.5";
+  renderApp();
+}
+
+function toggleBlockerFilter() {
+  filterBlockersOnly = !filterBlockersOnly;
+  const button = $("btn-filter-blockers");
+  button.className = filterBlockersOnly
+    ? "col-span-2 sm:col-span-1 min-h-11 px-3 bg-red-600 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1.5 transition shadow"
+    : "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
+  renderApp();
+}
+
+function resetFilters() {
+  $("search-input").value = "";
+  $("filter-dept").value = "ALL";
+  $("filter-coord").value = "ALL";
+  $("filter-priority").value = "ALL";
+  filterBlockersOnly = false;
+  standupFocusMode = false;
+  mobileActiveColumn = "ALL";
+  $("btn-filter-blockers").className = "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
+  renderApp();
+}
+
+function fillSelects() {
+  $("filter-coord").innerHTML = `<option value="ALL">All Coordinators</option>` + COORDINATORS.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join("");
+  $("form-coordinator").innerHTML = COORDINATORS.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join("");
+  $("form-stage").innerHTML = COLUMNS.map((c) => `<option value="${c.id}">${escapeHtml(c.full)}</option>`).join("");
+  const deptOptions = DEPARTMENTS.map((dept) => `<option value="${dept}">${escapeHtml(dept[0] + dept.slice(1).toLowerCase())}</option>`).join("");
+  $("form-source-dept").innerHTML = deptOptions;
+  $("form-target-dept").innerHTML = deptOptions;
+  $("form-target-dept").value = "TECH";
+}
+
+function handleWorkspaceClick(event) {
+  const quickAdd = event.target.closest("[data-quick-add]");
+  if (quickAdd) {
+    openTicketModal(null, quickAdd.dataset.quickAdd);
+    return;
+  }
+  const actionBtn = event.target.closest("[data-action]");
+  if (!actionBtn) return;
+  const { action, id } = actionBtn.dataset;
+  if (action === "move") openMoveModal(id);
+  else if (action === "edit") openTicketModal(id);
+  else if (action === "delete") {
+    openConfirm(`Delete ${id}?`, "This removes the ticket for every staff member. Only the Managing Director can do this.", "Delete", () => deleteTicket(id));
+  }
+}
+
+async function doSignIn() {
+  const email = $("signin-email").value.trim();
+  const password = $("signin-password").value;
+  const button = $("signin-submit");
+  button.disabled = true;
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (err) {
+    showInlineError(plainAuthError(err));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function doForgot() {
+  const email = $("signin-email")?.value.trim();
+  if (!email) {
+    showInlineError("Type your email first, then ask for the reset link.");
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    showToast("If that email has an account, Firebase will send a reset link. Check the inbox.", "info");
+  } catch (err) {
+    showInlineError(plainAuthError(err));
+  }
+}
+
+async function doClaim() {
+  const button = $("btn-claim-admin");
+  const name = ($("claim-name")?.value || "Managing Director").trim().slice(0, 79) || "Managing Director";
+  const user = auth.currentUser;
+  const email = user.email.toLowerCase();
+  if (!isMdClaimEmail(email)) {
+    showToast("Only the Managing Director's own login can claim this board.", "warning");
+    return;
+  }
+  button.disabled = true;
+  try {
+    await setDoc(bootRef(), {
+      email,
+      adminUid: user.uid,
+      displayName: name,
+      claimedAt: new Date().toISOString()
+    });
+    try {
+      await setDoc(allowRef(email), {
+        email,
+        role: "admin",
+        displayName: name,
+        createdAt: new Date().toISOString()
+      });
+    } catch (err) {
+      console.error(err);
+    }
+    currentDisplayName = name;
+    showToast("You are the Managing Director for this board. Add the coordinators from Staff after their logins exist.", "success");
+  } catch (err) {
+    const code = String(err?.code || "");
+    if (code.includes("already-exists") || code.includes("permission-denied")) {
+      showToast("Managing Director access was already claimed. Ask that person to add your email on the Staff list.", "warning");
+    } else {
+      showToast(plainWriteError(err), "error");
+    }
+    button.disabled = false;
+  }
+}
+
+async function doSignOut() {
+  stopListeners();
+  appEntered = false;
+  currentRole = null;
+  currentDisplayName = "";
+  tickets = [];
+  gateMode = "";
+  try { await signOut(auth); } catch (_) { /* local state is already cleared */ }
+  showGate("signin");
+  setSync("signedout");
+}
+
+function bindEvents() {
+  $("gate-card").addEventListener("submit", (event) => {
+    if (event.target.id === "signin-form") {
+      event.preventDefault();
+      doSignIn();
+    }
+  });
+  $("gate-card").addEventListener("click", (event) => {
+    if (event.target.closest("#btn-forgot")) doForgot();
+    if (event.target.closest("#btn-claim-admin")) doClaim();
+    if (event.target.closest("#btn-gate-signout")) doSignOut();
+  });
+
+  $("btn-signout").addEventListener("click", doSignOut);
+  $("btn-signout-mobile").addEventListener("click", doSignOut);
+  $("btn-new-desktop").addEventListener("click", () => openTicketModal());
+  $("btn-new-mobile").addEventListener("click", () => openTicketModal());
+  $("btn-mobile-menu").addEventListener("click", () => $("mobile-drawer").classList.toggle("hidden"));
+
+  const openDiag = () => {
+    $("mobile-drawer").classList.add("hidden");
+    $("diagnostics-modal").classList.remove("hidden");
+    setSync(document.getElementById("sync-label").textContent === "Connected to cloud" ? "connected" : currentSyncState());
+  };
+  $("btn-sync-status").addEventListener("click", openDiag);
+  $("btn-diagnostics-desktop").addEventListener("click", openDiag);
+  $("btn-diagnostics-mobile").addEventListener("click", openDiag);
+  $("btn-open-fix-banner").addEventListener("click", openDiag);
+
+  const openStaff = () => {
+    $("mobile-drawer").classList.add("hidden");
+    $("staff-modal").classList.remove("hidden");
+  };
+  $("btn-staff").addEventListener("click", openStaff);
+  $("btn-staff-mobile").addEventListener("click", openStaff);
+
+  const openSOP = () => {
+    $("mobile-drawer").classList.add("hidden");
+    $("sop-modal").classList.remove("hidden");
+  };
+  $("btn-sop-desktop").addEventListener("click", openSOP);
+  $("btn-sop-mobile").addEventListener("click", openSOP);
+
+  const toggleStandup = () => {
+    $("mobile-drawer").classList.add("hidden");
+    $("standup-banner").classList.toggle("hidden");
+  };
+  $("btn-standup-desktop").addEventListener("click", toggleStandup);
+  $("btn-standup-mobile").addEventListener("click", toggleStandup);
+  $("btn-standup-close").addEventListener("click", () => {
+    $("standup-banner").classList.add("hidden");
+    standupFocusMode = false;
+    renderApp();
+  });
+  $("btn-timer-toggle").addEventListener("click", toggleStandupTimer);
+  $("btn-timer-reset").addEventListener("click", resetStandupTimer);
+  $("btn-standup-focus").addEventListener("click", (event) => {
+    standupFocusMode = !standupFocusMode;
+    event.currentTarget.className = standupFocusMode
+      ? "min-h-11 px-3 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow"
+      : "min-h-11 px-3 bg-surface-800 hover:bg-surface-700 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5";
+    renderApp();
+  });
+
+  $("btn-view-board").addEventListener("click", () => setViewMode("board"));
+  $("btn-view-list").addEventListener("click", () => setViewMode("list"));
+  $("btn-mob-view-board").addEventListener("click", () => { setViewMode("board"); $("mobile-drawer").classList.add("hidden"); });
+  $("btn-mob-view-list").addEventListener("click", () => { setViewMode("list"); $("mobile-drawer").classList.add("hidden"); });
+
+  $("kpi-active").addEventListener("click", resetFilters);
+  $("kpi-p1").addEventListener("click", () => {
+    $("filter-priority").value = $("filter-priority").value === "P1" ? "ALL" : "P1";
+    renderApp();
+  });
+  $("kpi-blocked").addEventListener("click", toggleBlockerFilter);
+  $("kpi-done").addEventListener("click", () => { mobileActiveColumn = "DONE"; renderApp(); });
+  $("search-input").addEventListener("input", renderApp);
+  $("filter-dept").addEventListener("change", renderApp);
+  $("filter-coord").addEventListener("change", renderApp);
+  $("filter-priority").addEventListener("change", renderApp);
+  $("btn-filter-blockers").addEventListener("click", toggleBlockerFilter);
+  $("btn-clear-filters").addEventListener("click", resetFilters);
+  $("mobile-col-tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-mob-col]");
+    if (!button) return;
+    mobileActiveColumn = button.dataset.mobCol;
+    renderApp();
+  });
+
+  $("board-container").addEventListener("click", handleWorkspaceClick);
+  $("list-view").addEventListener("click", handleWorkspaceClick);
+  $("board-container").addEventListener("dragstart", (event) => {
+    if (event.target.closest("button, select, a, input, label")) {
+      event.preventDefault();
+      return;
+    }
+    const card = event.target.closest("[data-ticket-card]");
+    if (!card || card.getAttribute("draggable") !== "true") return;
+    draggedTicketId = card.dataset.ticketCard;
+    event.dataTransfer.setData("text/plain", draggedTicketId);
+    card.classList.add("ticket-dragging");
+  });
+  $("board-container").addEventListener("dragend", (event) => {
+    const card = event.target.closest("[data-ticket-card]");
+    if (card) card.classList.remove("ticket-dragging");
+    draggedTicketId = null;
+  });
+  const onStageSelect = (event) => {
+    const select = event.target.closest("[data-inline-stage]");
+    if (!select) return;
+    moveTicketToStage(select.dataset.inlineStage, select.value);
+  };
+  $("board-container").addEventListener("change", onStageSelect);
+  $("list-view").addEventListener("change", onStageSelect);
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (appEntered) renderApp(); }, 150);
+  });
+
+  $("ticket-form").addEventListener("submit", handleTicketSubmit);
+  $("btn-save-ticket").addEventListener("click", () => $("ticket-form").requestSubmit());
+  $("form-source-dept").addEventListener("change", () => {
+    editingChecklist = mergeChecklist($("form-source-dept").value, editingChecklist);
+    renderFormChecklist();
+    refreshFormHint();
+  });
+  $("form-stage").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
+  $("form-priority").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
+  $("form-checklist-items").addEventListener("change", (event) => {
+    const box = event.target.closest("[data-check-idx]");
+    if (!box) return;
+    const idx = Number(box.dataset.checkIdx);
+    if (editingChecklist[idx]) editingChecklist[idx].done = box.checked;
+    renderFormChecklist();
+    refreshFormHint();
+  });
+  $("form-coca").addEventListener("change", (event) => {
+    if (event.target.checked && !$("form-coca-date").value) $("form-coca-date").value = todayISO();
+  });
+  $("form-rfb").addEventListener("change", (event) => {
+    if (event.target.checked && !$("form-rfb-date").value) $("form-rfb-date").value = todayISO();
+  });
+
+  $("move-modal-options").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-exec-move]");
+    if (!button) return;
+    closeModal("move-modal");
+    moveTicketToStage(button.dataset.moveTicket, button.dataset.execMove);
+  });
+  $("btn-gate-close").addEventListener("click", () => closeModal("gate-modal"));
+  $("btn-gate-edit").addEventListener("click", () => {
+    const pending = pendingGate;
+    closeModal("gate-modal");
+    if (pending) openTicketModal(pending.id, pending.stage);
+  });
+
+  $("btn-run-selftest").addEventListener("click", runCloudSelfTest);
+  $("btn-copy-rules").addEventListener("click", copyRules);
+  $("btn-export-json").addEventListener("click", exportBackupJSON);
+  $("btn-seed-demo").addEventListener("click", () => {
+    if (currentRole !== "admin") {
+      showToast("Only the Managing Director can load sample tickets.", "warning");
+      return;
+    }
+    openConfirm(
+      "Load sample tickets?",
+      "This adds six sample tickets with new BIZ numbers. It does not change or delete tickets already on the board.",
+      "Load samples",
+      async () => {
+        for (const draft of sampleDrafts()) {
+          try {
+            const result = await persistTicket(null, draft);
+            if (!result.ok) {
+              showToast(result.gate.hint || result.gate.missing.join(", "), "error");
+              return;
+            }
+          } catch (err) {
+            showToast(plainWriteError(err), "error");
+            return;
+          }
+        }
+        closeModal("diagnostics-modal");
+        showToast("Sample tickets added. Existing tickets were left as they were.", "success");
+      }
+    );
+  });
+
+  $("staff-form").addEventListener("submit", addStaff);
+  $("staff-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-staff]");
+    if (!button) return;
+    const email = button.dataset.removeStaff;
+    openConfirm(`Remove ${email}?`, "They will keep their Firebase login, but the board will stop opening for them.", "Remove", async () => {
+      try {
+        await deleteDoc(allowRef(email));
+        showToast(`${email} removed from the staff list.`, "info");
+      } catch (err) {
+        showToast(plainWriteError(err), "error");
+      }
+    });
+  });
+
+  document.querySelectorAll(".sop-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.sopTab;
+      document.querySelectorAll(".sop-tab").forEach((item) => {
+        item.className = "sop-tab min-h-11 px-3 text-xs font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap";
+      });
+      tab.className = "sop-tab min-h-11 px-3 text-xs font-bold border-b-2 border-brand-500 text-brand-400 whitespace-nowrap";
+      document.querySelectorAll(".sop-panel").forEach((panel) => panel.classList.add("hidden"));
+      $(`sop-panel-${target}`).classList.remove("hidden");
+    });
+  });
+
+  $("btn-confirm-cancel").addEventListener("click", () => { pendingConfirm = null; closeModal("confirm-modal"); });
+  $("btn-confirm-ok").addEventListener("click", () => {
+    const callback = pendingConfirm;
+    pendingConfirm = null;
+    closeModal("confirm-modal");
+    if (callback) callback();
+  });
+
+  document.querySelectorAll("[data-close-modal]").forEach((button) => {
+    button.addEventListener("click", () => closeModal(button.dataset.closeModal));
+  });
+  ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal"].forEach((id) => {
+    const el = $(id);
+    el.addEventListener("click", (event) => { if (event.target === el) closeModal(id); });
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal"].forEach(closeModal);
+  });
+}
+
+function currentSyncState() {
+  const label = $("sync-label").textContent;
+  return Object.keys(SYNC).find((key) => SYNC[key].label === label) || "connecting";
+}
+
+function boot() {
+  fillSelects();
+  bindEvents();
+  const project = $("diag-project");
+  if (project) project.textContent = firebaseConfig.projectId || "—";
+  if (configStatus() !== "ready") {
+    setSync("noconfig");
+    showGate("noconfig");
+    return;
+  }
+  try {
+    const app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app);
+    if (USE_EMULATOR) {
+      connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+      connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    }
+  } catch (err) {
+    console.error(err);
+    setSync("badconfig");
+    showGate("badconfig");
+    return;
+  }
+  setSync("signedout");
+  showGate("loading");
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      stopListeners();
+      appEntered = false;
+      currentRole = null;
+      tickets = [];
+      showGate("signin");
+      setSync("signedout");
+      return;
+    }
+    watchAccess(user);
+  });
+}
+
+boot();

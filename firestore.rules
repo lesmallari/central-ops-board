@@ -1,0 +1,292 @@
+rules_version = '2';
+// MCPS BizOps Hub — staff-only rules.
+// Denies everyone by default. Signed-in people can read or write only when
+// their email is on the staff list (or they are the one-time Managing Director
+// bootstrap). This is not test mode. Do not replace this file with
+// "allow read, write: if true".
+//
+// Data path (do not rename — existing tickets live here):
+//   artifacts/mcps-bizops-hub/public/data/tickets/{ticketId}
+// Staff list:
+//   artifacts/mcps-bizops-hub/public/data/allowlist/{lowercase-email}
+// First admin lock (created once from the sign-in screen, no code edit):
+//   artifacts/mcps-bizops-hub/public/data/meta/bootstrap
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // email_verified is not required: staff accounts are created by an admin.
+    function isBootstrapOwner() {
+      return signedIn() && request.auth.token.email == 'les.mallari@gmail.com';
+    }
+
+    function bootPath() {
+      return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/meta/bootstrap;
+    }
+
+    function allowPath(email) {
+      return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/allowlist/$(email);
+    }
+
+    function isBootstrapAdmin() {
+      return signedIn()
+        && exists(bootPath())
+        && get(bootPath()).data.email == authEmail();
+    }
+
+    function isAllowAdmin() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'admin';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || isAllowAdmin();
+    }
+
+    function isCoordinator() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'coordinator';
+    }
+
+    function isViewer() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'viewer';
+    }
+
+    function canRead() {
+      return isAdmin() || isCoordinator() || isViewer();
+    }
+
+    function canWrite() {
+      return isAdmin() || isCoordinator();
+    }
+
+    function stageOk() {
+      return request.resource.data.columnId in ['INTAKE', 'RETURNED', 'QUEUED', 'IN_PROGRESS', 'BLOCKED', 'DONE'];
+    }
+
+    function working(stage) {
+      return stage in ['QUEUED', 'IN_PROGRESS', 'BLOCKED', 'DONE'];
+    }
+
+    function intakeOrigin(stage) {
+      return stage in ['INTAKE', 'RETURNED', 'BACKLOG', 'INTAKE_VERIFICATION'];
+    }
+
+    function emergencyOk() {
+      return request.resource.data.priority == 'P1'
+        && request.resource.data.emergencyApprover is string
+        && request.resource.data.emergencyApprover.size() > 0
+        && request.resource.data.coordinator is string
+        && request.resource.data.coordinator.size() > 0;
+    }
+
+    function intakeFieldsPresent() {
+      return request.resource.data.sourceEmail is string
+        && request.resource.data.sourceEmail.size() > 0
+        && request.resource.data.priority in ['P1', 'P2', 'P3']
+        && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+        && request.resource.data.intakeSatisfied == true;
+    }
+
+    function intakeGateOnCreate() {
+      return !working(request.resource.data.columnId) || emergencyOk() || intakeFieldsPresent();
+    }
+
+    function intakeGateOnUpdate() {
+      return !(intakeOrigin(resource.data.columnId) && working(request.resource.data.columnId))
+        || emergencyOk()
+        || intakeFieldsPresent();
+    }
+
+    function hasBlockerFields() {
+      return request.resource.data.blockingParty is string
+        && request.resource.data.blockingParty.size() > 0
+        && request.resource.data.blockerReason is string
+        && request.resource.data.blockerReason.size() > 0
+        && request.resource.data.unblockBy is string
+        && request.resource.data.unblockBy.size() > 0
+        && request.resource.data.blockedAt is string
+        && request.resource.data.blockedAt.size() > 0
+        && request.resource.data.isBlocked == true;
+    }
+
+    function blockedOkOnCreate() {
+      return request.resource.data.columnId != 'BLOCKED' || hasBlockerFields();
+    }
+
+    // Tickets already sitting in Blocked from before Rev. 1 can be migrated
+    // even if the new blocker fields are not filled in yet. Entering Blocked
+    // still requires them. Once the fields exist, they cannot be cleared.
+    function blockedOkOnUpdate() {
+      return request.resource.data.columnId != 'BLOCKED'
+        || hasBlockerFields()
+        || (resource.data.columnId == 'BLOCKED' && !('blockingParty' in resource.data));
+    }
+
+    function hasBilling() {
+      return request.resource.data.cocaReceived == true
+        && request.resource.data.cocaReceivedAt is string
+        && request.resource.data.cocaReceivedAt.size() > 0
+        && request.resource.data.rfbSubmitted == true
+        && request.resource.data.rfbSubmittedAt is string
+        && request.resource.data.rfbSubmittedAt.size() > 0;
+    }
+
+    function billingOkOnCreate() {
+      return request.resource.data.columnId != 'DONE' || hasBilling();
+    }
+
+    function alreadyBilled() {
+      return 'cocaReceived' in resource.data
+        && resource.data.cocaReceived == true
+        && 'rfbSubmitted' in resource.data
+        && resource.data.rfbSubmitted == true;
+    }
+
+    function billingOkOnUpdate() {
+      return request.resource.data.columnId != 'DONE'
+        || hasBilling()
+        || (
+          resource.data.columnId == 'DONE'
+          && 'legacyCompleted' in resource.data
+          && resource.data.legacyCompleted == true
+          && 'legacyCompleted' in request.resource.data
+          && request.resource.data.legacyCompleted == true
+        )
+        || (
+          resource.data.columnId == 'DONE'
+          && 'legacyCompleted' in request.resource.data
+          && request.resource.data.legacyCompleted == true
+          && !alreadyBilled()
+        );
+    }
+
+    function legacyOkOnCreate() {
+      return !('legacyCompleted' in request.resource.data)
+        || request.resource.data.legacyCompleted == false;
+    }
+
+    function legacyOkOnUpdate() {
+      return !('legacyCompleted' in request.resource.data)
+        || request.resource.data.legacyCompleted != true
+        || ('legacyCompleted' in resource.data && resource.data.legacyCompleted == true)
+        || (resource.data.columnId == 'DONE' && request.resource.data.columnId == 'DONE');
+    }
+
+    function actorOk() {
+      return request.resource.data.updatedByEmail == authEmail()
+        && request.resource.data.updatedByName is string
+        && request.resource.data.updatedByName.size() > 0
+        && (!('history' in request.resource.data) || request.resource.data.history is list);
+    }
+
+    function titleOk() {
+      return request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() < 300;
+    }
+
+    function createTicketOk(ticketId) {
+      return canWrite()
+        && request.resource.data.id == ticketId
+        && stageOk()
+        && titleOk()
+        && actorOk()
+        && request.resource.data.createdByEmail == authEmail()
+        && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+        && request.resource.data.priority in ['P1', 'P2', 'P3']
+        && intakeGateOnCreate()
+        && blockedOkOnCreate()
+        && billingOkOnCreate()
+        && legacyOkOnCreate();
+    }
+
+    function updateTicketOk(ticketId) {
+      return canWrite()
+        && request.resource.data.id == ticketId
+        && (!('id' in resource.data) || resource.data.id == ticketId)
+        && stageOk()
+        && titleOk()
+        && actorOk()
+        && (!('createdByEmail' in resource.data) || request.resource.data.createdByEmail == resource.data.createdByEmail)
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && (
+          request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+          || ('coordinator' in resource.data && request.resource.data.coordinator == resource.data.coordinator)
+        )
+        && intakeGateOnUpdate()
+        && blockedOkOnUpdate()
+        && billingOkOnUpdate()
+        && legacyOkOnUpdate();
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/meta/bootstrap {
+      allow get: if signedIn();
+      allow create: if isBootstrapOwner()
+        && request.resource.data.email == authEmail()
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() < 80;
+      allow update, delete: if false;
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/meta/counters {
+      allow read: if canWrite();
+      allow create, update: if canWrite()
+        && request.resource.data.next is int
+        && request.resource.data.next > 0;
+      allow delete: if false;
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/allowlist/{emailId} {
+      allow get: if signedIn() && (emailId == authEmail() || isAdmin());
+      // Any admin can list the staff list (the Staff screen shows it to admins).
+      // Coordinators and viewers cannot.
+      // isAdmin() looks up bootstrap and allowlist/{the caller's own email}.
+      // That path does not depend on each listed row, so the list query runs.
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && emailId == request.resource.data.email
+        && !emailId.matches('.*[A-Z].*')
+        && request.resource.data.role in ['admin', 'coordinator', 'viewer']
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() < 80;
+      allow update: if isAdmin()
+        && request.resource.data.email == emailId
+        && request.resource.data.role in ['admin', 'coordinator', 'viewer']
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0;
+      allow delete: if isAdmin();
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/tickets/{ticketId} {
+      allow read: if canRead();
+      allow create: if createTicketOk(ticketId);
+      allow update: if updateTicketOk(ticketId);
+      allow delete: if isAdmin();
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/diagnostics/{uid} {
+      allow read, create, update, delete: if canRead() && request.auth.uid == uid;
+    }
+  }
+}
