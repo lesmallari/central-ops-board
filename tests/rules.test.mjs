@@ -10,6 +10,7 @@ const hostport = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080").split
 const TICKETS = "artifacts/mcps-bizops-hub/public/data/tickets";
 const ALLOW = "artifacts/mcps-bizops-hub/public/data/allowlist";
 const BOOT = "artifacts/mcps-bizops-hub/public/data/meta/bootstrap";
+const POS = "artifacts/mcps-bizops-hub/public/data/pos";
 
 let testEnv;
 
@@ -18,7 +19,7 @@ function dbFor(uid, email) {
 }
 
 function ticket(overrides = {}) {
-  return {
+  const row = {
     id: "BIZ-3001",
     title: "Rules ticket",
     client: "Site",
@@ -39,6 +40,31 @@ function ticket(overrides = {}) {
     createdAt: "2026-12-14T00:00:00.000Z",
     updatedAt: "2026-12-14T00:00:00.000Z",
     history: [{ at: "2026-12-14T00:00:00.000Z", byEmail: "les.mallari@gmail.com", byName: "Managing Director", summary: "Created the ticket" }],
+    ticketType: "SUPPLY",
+    poNumber: "PO-TEST-1",
+    proofType: "COCA",
+    ...overrides
+  };
+  if (["STEP0", "MOBILIZATION", "VARIATION_ORDER"].includes(row.ticketType) && !Object.hasOwn(overrides, "proofType")) {
+    delete row.proofType;
+  }
+  for (const key of Object.keys(row)) {
+    if (row[key] === undefined) delete row[key];
+  }
+  return row;
+}
+
+function touch(email = "les.mallari@gmail.com", name = "Managing Director", at = "2026-12-14T08:00:00.000Z") {
+  return { updatedByEmail: email, updatedByName: name, updatedAt: at };
+}
+
+function poRecord(poNumber, overrides = {}) {
+  return {
+    poNumber,
+    client: "Tower",
+    contractValue: 1000,
+    updatedAt: "2026-12-14T00:00:00.000Z",
+    updatedBy: "les.mallari@gmail.com",
     ...overrides
   };
 }
@@ -310,6 +336,214 @@ test("old backlog and completed tickets migrate without being deleted", async ()
   assert.equal(done.data().title, "Old completed");
   assert.equal(done.data().columnId, "DONE");
   assert.equal(done.data().legacyCompleted, true);
+});
+
+test("create requires ticketType and poNumber, except Step 0 and P1 emergency", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const bare = ticket({ id: "BIZ-BARE" });
+  delete bare.ticketType;
+  delete bare.proofType;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BARE`), bare));
+
+  const noPo = ticket({ id: "BIZ-NOPO" });
+  delete noPo.poNumber;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-NOPO`), noPo));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-S0`), ticket({
+    id: "BIZ-S0",
+    ticketType: "STEP0",
+    poNumber: "",
+    columnId: "INTAKE"
+  })));
+  const p1 = ticket({
+    id: "BIZ-P1E",
+    ticketType: "P1_EMERGENCY",
+    priority: "P1",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  });
+  delete p1.poNumber;
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-P1E`), p1));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-P1P`), ticket({
+    id: "BIZ-P1P",
+    ticketType: "P1_EMERGENCY",
+    poNumber: "P1-PENDING",
+    priority: "P1",
+    proofType: "COCA"
+  })));
+});
+
+test("progress billing requires an amount, and retention is only allowed on that type", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-PB0`), ticket({
+    id: "BIZ-PB0",
+    ticketType: "PROGRESS_BILLING",
+    poNumber: "PO-1",
+    proofType: "COCA"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-PB1`), ticket({
+    id: "BIZ-PB1",
+    ticketType: "PROGRESS_BILLING",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    amount: 180000,
+    retention: true
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-AMT`), ticket({ id: "BIZ-AMT", amount: 10 })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-RET`), ticket({ id: "BIZ-RET", retention: false })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BADPROOF`), ticket({ id: "BIZ-BADPROOF", proofType: "INVOICE" })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-DR`), ticket({
+    id: "BIZ-DR",
+    proofType: "SIGNED_DR"
+  })));
+});
+
+test("mobilization closes with a note, and billable types cannot reach stage 5 without proof and RFB", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-MOB`), ticket({
+    id: "BIZ-MOB",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-MOB",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MOB`), {
+    columnId: "DONE",
+    ...touch()
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-MOB`), {
+    columnId: "DONE",
+    completionNote: "Installed and handed over",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:10:00.000Z")
+  }));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-SUP`), ticket({
+    id: "BIZ-SUP",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-SUP`), {
+    columnId: "DONE",
+    completionNote: "Delivered",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:20:00.000Z")
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-SUP`), {
+    columnId: "DONE",
+    cocaReceived: true,
+    cocaReceivedAt: "2026-12-14",
+    rfbSubmitted: true,
+    rfbSubmittedAt: "2026-12-14",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:30:00.000Z")
+  }));
+});
+
+test("variation orders need a client reference unless priority is P1", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-VO`), ticket({
+    id: "BIZ-VO",
+    ticketType: "VARIATION_ORDER",
+    poNumber: "PO-VO",
+    amount: 120000,
+    priority: "P2"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-VO`), ticket({
+    id: "BIZ-VO",
+    ticketType: "VARIATION_ORDER",
+    poNumber: "PO-VO",
+    amount: 120000,
+    priority: "P2",
+    clientApprovalRef: "Client email 12 Dec 2026"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-VOP1`), ticket({
+    id: "BIZ-VOP1",
+    ticketType: "VARIATION_ORDER",
+    poNumber: "PO-VO",
+    amount: 5000,
+    priority: "P1"
+  })));
+});
+
+test("a legacy ticket with no type can still be updated, and still cannot skip billing", async () => {
+  await claimAdmin();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `${TICKETS}/BIZ-OLD`), {
+      id: "BIZ-OLD",
+      title: "Legacy",
+      columnId: "IN_PROGRESS",
+      coordinator: "SC1",
+      priority: "P2",
+      sourceDept: "SALES",
+      targetDept: "TECH"
+    });
+  });
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-OLD`), {
+    title: "Legacy renamed",
+    ...touch()
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-OLD`), {
+    columnId: "DONE",
+    completionNote: "Not a billing document",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:40:00.000Z")
+  }));
+  const saved = await assertSucceeds(getDoc(doc(admin, `${TICKETS}/BIZ-OLD`)));
+  assert.equal(saved.data().title, "Legacy renamed");
+  assert.equal(saved.data().columnId, "IN_PROGRESS");
+  assert.equal(saved.data().ticketType, undefined);
+});
+
+test("coordinators can set a PO contract value and viewers can only read it", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/view@mcps.test`), {
+    email: "view@mcps.test",
+    role: "viewer",
+    displayName: "Viewer"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const viewer = dbFor("view-uid", "view@mcps.test");
+  await assertSucceeds(setDoc(doc(coordinator, `${POS}/PO-2026-0142`), poRecord("PO-2026-0142", {
+    contractValue: 2000000,
+    updatedBy: "sc1@mcps.test"
+  })));
+  await assertSucceeds(setDoc(doc(coordinator, `${POS}/PO~2026~1`), poRecord("PO/2026/1", {
+    updatedBy: "sc1@mcps.test"
+  })));
+  await assertFails(setDoc(doc(coordinator, `${POS}/OTHER`), poRecord("PO-2026-0142", {
+    updatedBy: "sc1@mcps.test"
+  })));
+  await assertFails(setDoc(doc(coordinator, `${POS}/PO-NEG`), poRecord("PO-NEG", {
+    contractValue: -1,
+    updatedBy: "sc1@mcps.test"
+  })));
+  await assertFails(setDoc(doc(coordinator, `${POS}/PO-SPOOF`), poRecord("PO-SPOOF", {
+    updatedBy: "les.mallari@gmail.com"
+  })));
+  const read = await assertSucceeds(getDoc(doc(viewer, `${POS}/PO-2026-0142`)));
+  assert.equal(read.data().contractValue, 2000000);
+  await assertSucceeds(getDocs(collection(viewer, POS)));
+  await assertFails(setDoc(doc(viewer, `${POS}/PO-2026-0142`), poRecord("PO-2026-0142", {
+    updatedBy: "view@mcps.test"
+  })));
+  await assertFails(updateDoc(doc(viewer, `${POS}/PO-2026-0142`), { contractValue: 1 }));
+  await assertFails(getDoc(doc(dbFor("stranger", "stranger@mcps.test"), `${POS}/PO-2026-0142`)));
+  await assertSucceeds(updateDoc(doc(coordinator, `${POS}/PO-2026-0142`), {
+    client: "Vertis North Tower",
+    contractValue: 2100000,
+    updatedAt: "2026-12-14T09:00:00.000Z",
+    updatedBy: "sc1@mcps.test"
+  }));
 });
 
 test("a coordinator cannot spoof the updated-by email", async () => {

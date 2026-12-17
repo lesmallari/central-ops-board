@@ -76,7 +76,10 @@ textarea {
 #ticket-form select,
 #gate-card input,
 #staff-form input,
-#staff-form select {
+#staff-form select,
+#po-summary-body input,
+#po-summary-body select,
+#filter-po {
   min-height: 44px;
   font-size: 16px;
 }

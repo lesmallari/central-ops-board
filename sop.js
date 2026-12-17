@@ -1,9 +1,11 @@
 /**
- * Rev. 1 BizOps lifecycle: stages, intake lists, and the gates the board enforces.
+ * BizOps lifecycle: Rev. 1 stages and gates, plus Rev. 2 multiple tickets per PO.
  * Pure functions — no Firebase — so they can be tested and reused by the page.
  *
  * Ticket documents stay at:
  *   artifacts/mcps-bizops-hub/public/data/tickets/{id}
+ * One contract value per PO lives at:
+ *   artifacts/mcps-bizops-hub/public/data/pos/{sanitized poNumber}
  * APP_ID must stay "mcps-bizops-hub" or existing tickets disappear from the board.
  */
 
@@ -28,6 +30,41 @@ export const COORDINATORS = [
 ];
 
 export const DEPARTMENTS = ["SALES", "TECH", "FINANCE", "ADMIN", "MARKETING"];
+
+/**
+ * Ticket types. Billable types close Stage 5 with proof + RFB.
+ * Non-billable types close with a completion note; a variation order is billed
+ * later on a progress-billing ticket, so its amount is not added to "billed".
+ */
+export const TICKET_TYPES = [
+  { id: "STEP0", label: "Pre-award capacity check", short: "Step 0", billable: false, poOptional: true, amount: false },
+  { id: "SUPPLY", label: "Supply delivery", short: "Supply", billable: true, poOptional: false, amount: false },
+  { id: "MOBILIZATION", label: "Installation / Mobilization", short: "Mobilization", billable: false, poOptional: false, amount: false },
+  { id: "PROGRESS_BILLING", label: "Progress billing", short: "Progress billing", billable: true, poOptional: false, amount: true },
+  { id: "VARIATION_ORDER", label: "Variation order", short: "Variation", billable: false, poOptional: false, amount: true },
+  { id: "PMS_VISIT", label: "PMS visit", short: "PMS", billable: true, poOptional: false, amount: false },
+  { id: "REPAIR", label: "Repair", short: "Repair", billable: true, poOptional: false, amount: false },
+  { id: "P1_EMERGENCY", label: "P1 emergency", short: "P1 emergency", billable: true, poOptional: true, amount: false }
+];
+
+/**
+ * Stage 5 proof types for billable tickets.
+ * Restrict later to COCA-only by changing this one list.
+ */
+export const PROOF_TYPES = ["COCA", "SIGNED_DR", "SIGNED_SERVICE_REPORT"];
+
+export const PROOF_LABELS = {
+  COCA: "Signed COCA",
+  SIGNED_DR: "Signed delivery receipt",
+  SIGNED_SERVICE_REPORT: "Signed service report"
+};
+
+export const P1_PO_PLACEHOLDER = "P1-PENDING";
+export const MD_REVIEW_AMOUNT = 100000;
+export const SAMPLE_PO = "PO-2026-0142";
+export const SAMPLE_CONTRACT_VALUE = 2000000;
+
+const NON_BILLABLE_HINT = "This work is not billed on its own. Stage 5 needs a completion note. Signed proof and RFB are not required. A variation order is billed later on a progress-billing ticket.";
 
 /** Mandatory inputs from the Rev. 1 handoff protocol, by originating department. */
 export const MANDATORY_INPUTS = {
@@ -131,13 +168,152 @@ export function blockedMissing(ticket) {
   return missing;
 }
 
+export function ticketTypeMeta(id) {
+  return TICKET_TYPES.find((row) => row.id === id) || null;
+}
+
+export function proofLabel(proofType) {
+  return PROOF_LABELS[proofType] || PROOF_LABELS.COCA;
+}
+
+/** Legacy tickets (no ticketType) stay on the Rev. 1 COCA + RFB gate. */
+export function isBillableTicket(ticket) {
+  if (!ticket?.ticketType) return true;
+  const meta = ticketTypeMeta(ticket.ticketType);
+  if (!meta) return true;
+  return meta.billable;
+}
+
+export function isValidAmount(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1000000000000;
+}
+
+export function formatPeso(value) {
+  const amount = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  if (!Number.isFinite(amount)) return "—";
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  const formatted = new Intl.NumberFormat("en-PH", {
+    minimumFractionDigits: Number.isInteger(abs) ? 0 : 2,
+    maximumFractionDigits: 2
+  }).format(abs);
+  return `${sign}₱${formatted}`;
+}
+
+export function normalizePoNumber(value) {
+  return String(value ?? "").trim().replace(/\s+/g, " ");
+}
+
+/** Firestore document id for a PO. Slashes become ~ so the id stays one segment. */
+export function poDocId(poNumber) {
+  const po = normalizePoNumber(poNumber);
+  if (!po || po === "." || po === ".." || po.includes("~") || po.length >= 100) return "";
+  const id = po.replaceAll("/", "~");
+  if (!id || id.includes("/") || id.length >= 160) return "";
+  return id;
+}
+
+export function needsMdReview(ticket) {
+  return Boolean(ticket)
+    && ticket.ticketType === "VARIATION_ORDER"
+    && isValidAmount(ticket.amount)
+    && ticket.amount >= MD_REVIEW_AMOUNT;
+}
+
+export function voApprovalWarning(ticket) {
+  return Boolean(ticket)
+    && ticket.ticketType === "VARIATION_ORDER"
+    && ticket.priority === "P1"
+    && !clean(ticket.clientApprovalRef);
+}
+
 export function billingMissing(ticket) {
   const missing = [];
-  if (!ticket?.cocaReceived) missing.push("Signed COCA received");
-  else if (!clean(ticket.cocaReceivedAt)) missing.push("Date signed COCA was received");
+  const typed = Boolean(ticket?.ticketType);
+  const proof = proofLabel(ticket?.proofType);
+  if (!ticket?.cocaReceived) missing.push(typed ? `Stage 5 proof received (${proof})` : "Signed COCA received");
+  else if (!clean(ticket.cocaReceivedAt)) missing.push(typed ? "Date Stage 5 proof was received" : "Date signed COCA was received");
   if (!ticket?.rfbSubmitted) missing.push("RFB submitted to Finance");
   else if (!clean(ticket.rfbSubmittedAt)) missing.push("Date RFB was submitted to Finance");
   return missing;
+}
+
+export function stage5Missing(ticket) {
+  if (isBillableTicket(ticket)) return billingMissing(ticket);
+  const missing = [];
+  if (!clean(ticket?.completionNote)) missing.push("Completion note");
+  return missing;
+}
+
+export function stage5Hint(ticket) {
+  return isBillableTicket(ticket) ? BILLED_HINT : NON_BILLABLE_HINT;
+}
+
+/**
+ * Rev. 2 field checks.
+ * Creating a ticket requires a type. Updating a legacy ticket (no type on the
+ * draft) does not. Amount is required only for progress billing and variation
+ * orders, and is rejected on every other typed ticket.
+ */
+export function typeIssues(draft, options = {}) {
+  const missing = [];
+  const type = draft?.ticketType;
+  if (!type) {
+    if (options.creating) missing.push("Ticket type");
+    return missing;
+  }
+  const meta = ticketTypeMeta(type);
+  if (!meta) {
+    missing.push("Ticket type");
+    return missing;
+  }
+  const po = normalizePoNumber(draft.poNumber);
+  if (po.includes("~")) missing.push("PO / Job No. cannot include ~");
+  else if (po.length >= 100) missing.push("PO / Job No. is too long");
+  else if (!meta.poOptional && !po) missing.push("PO / Job No.");
+
+  if (meta.amount) {
+    if (!isValidAmount(draft.amount)) missing.push("Amount (VAT-inclusive, ₱)");
+  } else if (draft.amount !== undefined && draft.amount !== null && draft.amount !== "") {
+    missing.push("Amount is only used on progress billing and variation orders");
+  }
+
+  if (type === "PROGRESS_BILLING") {
+    if (draft.retention !== undefined && draft.retention !== null && typeof draft.retention !== "boolean") {
+      missing.push("Retention");
+    }
+  } else if (draft.retention !== undefined && draft.retention !== null) {
+    missing.push("Retention is only for progress billing");
+  }
+
+  if (meta.billable) {
+    if (!PROOF_TYPES.includes(draft.proofType)) missing.push("Stage 5 proof type");
+  } else if (draft.proofType) {
+    missing.push("Stage 5 proof type is only for billable tickets");
+  }
+
+  if (type === "VARIATION_ORDER") {
+    if (draft.priority !== "P1" && !clean(draft.clientApprovalRef)) missing.push("Client approval reference");
+    if (clean(draft.clientApprovalRef).length >= 300) missing.push("Client approval reference is too long");
+  } else if (clean(draft.clientApprovalRef)) {
+    missing.push("Client approval reference is only for variation orders");
+  }
+
+  if (clean(draft.completionNote).length >= 2000) missing.push("Completion note is too long");
+  return missing;
+}
+
+/** Fields that must be removed when the ticket type does not allow them. */
+export function disallowedFieldKeys(draft) {
+  if (!draft?.ticketType) return [];
+  const meta = ticketTypeMeta(draft.ticketType);
+  if (!meta) return [];
+  const drop = [];
+  if (!meta.amount) drop.push("amount");
+  if (draft.ticketType !== "PROGRESS_BILLING") drop.push("retention");
+  if (!meta.billable) drop.push("proofType");
+  if (draft.ticketType !== "VARIATION_ORDER") drop.push("clientApprovalRef");
+  return drop;
 }
 
 function unique(list) {
@@ -158,6 +334,7 @@ export function canMove(ticket, target) {
   if (target === "RETURNED") return { ok: true, missing: [], hint: "" };
 
   const missing = [];
+  missing.push(...typeIssues(ticket, { creating: false }));
   const fromIntake = INTAKE_SIDE.has(ticket.columnId) || !ticket.columnId;
   if (fromIntake && WORKING.has(target) && !isP1Emergency(ticket)) {
     missing.push(...intakeMissing(ticket));
@@ -167,15 +344,17 @@ export function canMove(ticket, target) {
     }
   }
   if (target === "BLOCKED") missing.push(...blockedMissing(ticket));
-  if (target === "DONE") missing.push(...billingMissing(ticket));
+  if (target === "DONE") missing.push(...stage5Missing(ticket));
 
   const items = unique(missing);
   if (!items.length) return { ok: true, missing: [], hint: "" };
 
   let hint = "Add the missing items, then try the move again.";
-  if (fromIntake && WORKING.has(target) && !isP1Emergency(ticket)) hint = INTAKE_HINT;
-  else if (target === "BLOCKED") hint = BLOCKED_HINT;
-  else if (target === "DONE") hint = BILLED_HINT;
+  const intakeBlocked = fromIntake && WORKING.has(target) && !isP1Emergency(ticket) && intakeMissing(ticket).length > 0;
+  if (intakeBlocked) hint = INTAKE_HINT;
+  else if (target === "BLOCKED" && blockedMissing(ticket).length) hint = BLOCKED_HINT;
+  else if (target === "DONE" && stage5Missing(ticket).length) hint = stage5Hint(ticket);
+  else if (typeIssues(ticket, { creating: false }).length) hint = "Check the ticket type, PO number, and amount before moving it.";
   return { ok: false, missing: items, hint };
 }
 
@@ -184,6 +363,10 @@ export function validateDraft(previous, draft) {
   if (!clean(draft?.title)) {
     return { ok: false, missing: ["Request title"], hint: "A request needs a title." };
   }
+  const issues = typeIssues(draft, { creating: !previous });
+  if (issues.length) {
+    return { ok: false, missing: issues, hint: "Check the ticket type, PO number, and amount." };
+  }
   if (!previous && draft.columnId === "INTAKE") return { ok: true, missing: [], hint: "" };
   if (previous && previous.columnId === draft.columnId) {
     if (draft.columnId === "BLOCKED") {
@@ -191,13 +374,14 @@ export function validateDraft(previous, draft) {
       if (missing.length) return { ok: false, missing, hint: BLOCKED_HINT };
     }
     if (draft.columnId === "DONE" && !draft.legacyCompleted) {
-      const missing = billingMissing(draft);
-      if (missing.length) return { ok: false, missing, hint: BILLED_HINT };
+      const missing = stage5Missing(draft);
+      if (missing.length) return { ok: false, missing, hint: stage5Hint(draft) };
     }
     return { ok: true, missing: [], hint: "" };
   }
-  const from = previous || { ...draft, columnId: "INTAKE" };
-  return canMove(from, draft.columnId);
+  // Gates apply to the fields being saved, from the stage the ticket is in now.
+  const origin = previous ? previous.columnId : "INTAKE";
+  return canMove({ ...draft, columnId: origin }, draft.columnId);
 }
 
 export function returnedItems(ticket) {
@@ -321,7 +505,14 @@ const HISTORY_FIELDS = {
   cocaReceivedAt: "COCA date",
   rfbSubmitted: "RFB submitted",
   rfbSubmittedAt: "RFB date",
-  missingItems: "missing items"
+  missingItems: "missing items",
+  ticketType: "ticket type",
+  poNumber: "PO number",
+  amount: "amount",
+  proofType: "stage 5 proof",
+  completionNote: "completion note",
+  clientApprovalRef: "client approval",
+  retention: "retention"
 };
 
 export function historySummary(before, after) {
@@ -343,7 +534,9 @@ export const MUTABLE_KEYS = [
   "description", "sourceEmail", "checklist", "isBlocked", "blockerReason", "blockingParty",
   "unblockBy", "blockedAt", "missingItems", "emergencyApprover", "emergencyApprovedAt",
   "cocaReceived", "cocaReceivedAt", "rfbSubmitted", "rfbSubmittedAt",
-  "intakeSatisfied", "legacyCompleted", "migratedFrom", "rev1Migrated"
+  "intakeSatisfied", "legacyCompleted", "migratedFrom", "rev1Migrated",
+  "ticketType", "poNumber", "amount", "proofType", "completionNote",
+  "clientApprovalRef", "retention"
 ];
 
 export function changedKeys(before, after, keys = MUTABLE_KEYS) {
@@ -370,4 +563,301 @@ export function mergePatch(server, before, next, keys = MUTABLE_KEYS) {
     if (next?.[key] !== undefined) patch[key] = next[key];
   }
   return { patch, skipped };
+}
+
+function mostCommon(list) {
+  const counts = new Map();
+  for (const item of list) counts.set(item, (counts.get(item) || 0) + 1);
+  let best = "";
+  let n = 0;
+  for (const [item, count] of counts) {
+    if (count > n) {
+      best = item;
+      n = count;
+    }
+  }
+  return best;
+}
+
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+export function stageCountLabel(stages) {
+  if (!stages) return "No tickets";
+  const parts = COLUMNS.filter((col) => stages[col.id]).map((col) => `${stages[col.id]} ${col.short}`);
+  return parts.join(" · ") || "No tickets";
+}
+
+/**
+ * One row per PO.
+ * Billed = Stage 5 progress-billing amounts only (retention is included there,
+ * and also returned on its own). Approved variation orders are separate.
+ * Complete only when the PO has at least one billable ticket and every
+ * billable ticket (including legacy tickets with no type) is in Stage 5.
+ */
+export function summarizePurchaseOrders(tickets, poDocs = []) {
+  const groups = new Map();
+  const ensure = (poNumber) => {
+    const key = normalizePoNumber(poNumber);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        poNumber: key,
+        missing: key.length === 0,
+        client: "",
+        contractValue: null,
+        stages: Object.fromEntries(COLUMNS.map((col) => [col.id, 0])),
+        ticketCount: 0,
+        billed: 0,
+        retentionBilled: 0,
+        approvedVo: 0,
+        pendingVo: 0,
+        billableCount: 0,
+        billableDone: 0,
+        clients: [],
+        updatedBy: "",
+        updatedAt: ""
+      });
+    }
+    return groups.get(key);
+  };
+
+  for (const raw of tickets || []) {
+    if (!raw || String(raw.id || "").startsWith("_")) continue;
+    const ticket = displayTicket(raw);
+    const group = ensure(ticket.poNumber);
+    group.ticketCount += 1;
+    if (group.stages[ticket.columnId] !== undefined) group.stages[ticket.columnId] += 1;
+    if (clean(ticket.client)) group.clients.push(clean(ticket.client));
+    if (isBillableTicket(ticket)) {
+      group.billableCount += 1;
+      if (ticket.columnId === "DONE") group.billableDone += 1;
+    }
+    if (ticket.ticketType === "PROGRESS_BILLING" && ticket.columnId === "DONE" && isValidAmount(ticket.amount)) {
+      group.billed += ticket.amount;
+      if (ticket.retention === true) group.retentionBilled += ticket.amount;
+    }
+    if (ticket.ticketType === "VARIATION_ORDER" && isValidAmount(ticket.amount)) {
+      if (clean(ticket.clientApprovalRef)) group.approvedVo += ticket.amount;
+      else group.pendingVo += ticket.amount;
+    }
+  }
+
+  for (const record of poDocs || []) {
+    const key = normalizePoNumber(record?.poNumber);
+    if (!key) continue;
+    const group = ensure(record.poNumber);
+    if (isValidAmount(record.contractValue)) group.contractValue = record.contractValue;
+    if (clean(record.client)) group.client = clean(record.client);
+    if (clean(record.updatedBy)) group.updatedBy = clean(record.updatedBy);
+    if (clean(record.updatedAt)) group.updatedAt = clean(record.updatedAt);
+  }
+
+  return [...groups.values()].map((group) => {
+    const hasContract = group.contractValue !== null && group.contractValue !== undefined;
+    const contractValue = hasContract ? group.contractValue : null;
+    const unbilled = hasContract ? roundMoney(contractValue + group.approvedVo - group.billed) : null;
+    const over = hasContract && group.billed > contractValue + group.approvedVo + 0.009;
+    const status = group.billableCount > 0 && group.billableDone === group.billableCount ? "Complete" : "Open";
+    return {
+      poNumber: group.poNumber,
+      missing: group.missing,
+      client: group.client || mostCommon(group.clients),
+      contractValue,
+      stages: group.stages,
+      stageLabel: stageCountLabel(group.stages),
+      ticketCount: group.ticketCount,
+      billed: roundMoney(group.billed),
+      retentionBilled: roundMoney(group.retentionBilled),
+      approvedVo: roundMoney(group.approvedVo),
+      pendingVo: roundMoney(group.pendingVo),
+      unbilled,
+      over,
+      status,
+      billableCount: group.billableCount,
+      updatedBy: group.updatedBy,
+      updatedAt: group.updatedAt
+    };
+  }).sort((a, b) => {
+    if (a.missing !== b.missing) return a.missing ? 1 : -1;
+    return a.poNumber.localeCompare(b.poNumber);
+  });
+}
+
+/** Admin sample loader: one purchase order with several ticket types, plus Step 0 and a P1 placeholder. */
+export function sampleTicketDrafts(now = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  const blockedAt = new Date(now.getTime() - 50 * 60 * 60 * 1000).toISOString();
+  const doneList = (dept) => checklistFor(dept).map((item) => ({ ...item, done: true }));
+  const partialSales = checklistFor("SALES").map((item, index) => ({ ...item, done: index > 0 && index < 4 }));
+  const base = {
+    isBlocked: false,
+    blockingParty: "",
+    blockerReason: "",
+    unblockBy: "",
+    emergencyApprover: "",
+    cocaReceived: false,
+    cocaReceivedAt: "",
+    rfbSubmitted: false,
+    rfbSubmittedAt: ""
+  };
+  return [
+    {
+      ...base,
+      title: "Vertis North — pre-award capacity check",
+      client: "Vertis North Tower",
+      sourceDept: "SALES",
+      targetDept: "TECH",
+      coordinator: "SC1",
+      priority: "P2",
+      columnId: "INTAKE",
+      ticketType: "STEP0",
+      poNumber: "",
+      sourceEmail: "Gmail: Vertis North capacity check",
+      description: "Step 0, before a PO exists. No amount. Stays in Intake until the sales checklist is complete.",
+      checklist: partialSales
+    },
+    {
+      ...base,
+      title: "Vertis North — supply delivery",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "SC3",
+      priority: "P2",
+      columnId: "QUEUED",
+      ticketType: "SUPPLY",
+      poNumber: SAMPLE_PO,
+      proofType: "COCA",
+      sourceEmail: "Gmail: Vertis North delivery schedule",
+      description: "Supply delivery on the tower PO. Stage 5 will need signed proof and an RFB.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Vertis North — installation / mobilization",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "TC",
+      priority: "P2",
+      columnId: "IN_PROGRESS",
+      ticketType: "MOBILIZATION",
+      poNumber: SAMPLE_PO,
+      sourceEmail: "Gmail: Vertis North mobilization",
+      description: "Non-billable. Close Stage 5 with a completion note. The invoice is a separate progress-billing ticket.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Vertis North — progress billing, retention held",
+      client: "Vertis North Tower",
+      sourceDept: "FINANCE",
+      targetDept: "FINANCE",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "IN_PROGRESS",
+      ticketType: "PROGRESS_BILLING",
+      poNumber: SAMPLE_PO,
+      amount: 180000,
+      retention: true,
+      proofType: "COCA",
+      sourceEmail: "Gmail: Vertis North progress bill 2",
+      description: "Open progress bill. Retention is flagged, and it is not in billed-to-date until Stage 5.",
+      checklist: doneList("FINANCE")
+    },
+    {
+      ...base,
+      title: "Vertis North — variation order, feeder reroute",
+      client: "Vertis North Tower",
+      sourceDept: "SALES",
+      targetDept: "TECH",
+      coordinator: "SC1",
+      priority: "P2",
+      columnId: "QUEUED",
+      ticketType: "VARIATION_ORDER",
+      poNumber: SAMPLE_PO,
+      amount: 150000,
+      clientApprovalRef: "Client email 12 Dec 2026",
+      sourceEmail: "Gmail: Vertis North variation",
+      description: "Approved variation. Amount is VAT-inclusive and at least ₱100,000, so the card shows MD review. It is not billed here.",
+      checklist: doneList("SALES")
+    },
+    {
+      ...base,
+      title: "Vertis North — progress billing, billed",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "FINANCE",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "DONE",
+      ticketType: "PROGRESS_BILLING",
+      poNumber: SAMPLE_PO,
+      amount: 350000,
+      retention: true,
+      proofType: "COCA",
+      sourceEmail: "Gmail: Vertis North progress bill 1",
+      description: "Stage 5 progress bill. Counts toward billed to date, including the retention portion.",
+      checklist: doneList("TECH"),
+      cocaReceived: true,
+      cocaReceivedAt: day,
+      rfbSubmitted: true,
+      rfbSubmittedAt: day
+    },
+    {
+      ...base,
+      title: "Vertis North — repair call",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "TC",
+      priority: "P2",
+      columnId: "IN_PROGRESS",
+      ticketType: "REPAIR",
+      poNumber: SAMPLE_PO,
+      proofType: "SIGNED_SERVICE_REPORT",
+      sourceEmail: "Gmail: Vertis North repair",
+      description: "Billable repair. Stage 5 proof is the signed service report, plus RFB.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Vertis North — PMS visit",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "SC3",
+      priority: "P3",
+      columnId: "QUEUED",
+      ticketType: "PMS_VISIT",
+      poNumber: SAMPLE_PO,
+      proofType: "SIGNED_DR",
+      sourceEmail: "Gmail: Vertis North PMS",
+      description: "Billable PMS visit on the same PO.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Emergency feeder trip — PO not issued yet",
+      client: "Vertis North Tower",
+      sourceDept: "ADMIN",
+      targetDept: "TECH",
+      coordinator: "SC1",
+      priority: "P1",
+      columnId: "BLOCKED",
+      ticketType: "P1_EMERGENCY",
+      poNumber: P1_PO_PLACEHOLDER,
+      proofType: "COCA",
+      sourceEmail: "Gmail: emergency feeder trip",
+      description: "P1 emergency lane. PO may stay blank or P1-PENDING until the number arrives. Stage 5 still needs proof and RFB.",
+      checklist: doneList("ADMIN"),
+      isBlocked: true,
+      blockingParty: "Site admin — Vertis North",
+      blockerReason: "Gate pass not released",
+      unblockBy: day,
+      blockedAt,
+      emergencyApprover: "Managing Director"
+    }
+  ];
 }

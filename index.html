@@ -256,6 +256,13 @@
             <option value="P2">P2 Standard</option>
             <option value="P3">P3 Low</option>
           </select>
+          <label class="col-span-2 sm:col-span-1 block min-w-0">
+            <input id="filter-po" list="filter-po-list" type="text" placeholder="Filter by PO" autocomplete="off" aria-label="Filter by PO" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-brand-500 sm:w-44">
+            <datalist id="filter-po-list"></datalist>
+          </label>
+          <button id="btn-po-summary" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-sky-600/90 hover:bg-sky-500 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1.5 transition">
+            <i class="fa-solid fa-file-invoice-dollar"></i> PO Summary
+          </button>
           <button id="btn-filter-blockers" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-triangle-exclamation text-red-400"></i> Blocked Only
           </button>
@@ -310,6 +317,42 @@
               <input id="form-client" type="text" placeholder="e.g., Ayala Land" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
             </div>
           </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="form-ticket-type" class="block text-xs font-semibold text-slate-300 mb-1">Ticket type *</label>
+              <select id="form-ticket-type" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"></select>
+            </div>
+            <div>
+              <label for="form-po" class="block text-xs font-semibold text-slate-300 mb-1">PO / Job No. <span id="form-po-req">*</span></label>
+              <input id="form-po" type="text" maxlength="99" placeholder="e.g. PO-2026-0142" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+              <p id="form-po-help" class="text-[10px] text-slate-500 mt-1"></p>
+            </div>
+            <div id="form-amount-wrap">
+              <label for="form-amount" class="block text-xs font-semibold text-slate-300 mb-1">Amount (VAT-inclusive, ₱) *</label>
+              <input id="form-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+            </div>
+          </div>
+          <div id="form-proof-wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="form-proof-type" class="block text-xs font-semibold text-slate-300 mb-1">Stage 5 proof</label>
+              <select id="form-proof-type" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"></select>
+            </div>
+            <div id="form-retention-wrap" class="hidden flex items-end">
+              <label class="flex items-center gap-3 min-h-11 text-sm text-slate-200">
+                <input id="form-retention" type="checkbox" class="w-5 h-5 accent-brand-500"> Retention (included in the billed total)
+              </label>
+            </div>
+          </div>
+          <div id="form-vo-wrap" class="hidden bg-amber-950/30 p-3.5 rounded-xl border border-amber-500/30 space-y-2">
+            <label for="form-client-approval" class="block text-xs font-bold text-amber-100">Client approval reference <span id="form-approval-req">*</span></label>
+            <input id="form-client-approval" type="text" maxlength="299" placeholder="Email, VO number, or the message that approved it" class="w-full bg-surface-950 border border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-200/40 focus:outline-none focus:border-amber-400">
+            <p id="form-vo-warning" class="hidden text-[11px] font-semibold text-amber-200">VO approval due within 48h</p>
+            <p id="form-md-review" class="hidden text-[11px] font-semibold text-amber-100">MD review — amount is ₱100,000 or more</p>
+          </div>
+          <div id="form-completion-wrap" class="hidden">
+            <label for="form-completion-note" class="block text-xs font-semibold text-slate-300 mb-1">Completion note</label>
+            <textarea id="form-completion-note" rows="2" maxlength="1999" placeholder="What was finished. Required before Stage 5. Proof and RFB are not used on this type." class="w-full bg-surface-950 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"></textarea>
+          </div>
           <div>
             <label for="form-source-email" class="block text-xs font-semibold text-slate-300 mb-1">Source email reference or link</label>
             <input id="form-source-email" type="text" placeholder="Gmail link, or the subject line of the request email" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
@@ -346,11 +389,11 @@
           <div id="emergency-section" class="hidden bg-amber-950/30 p-3.5 rounded-xl border border-amber-500/30 space-y-2">
             <label for="form-emergency-approver" class="block text-xs font-bold text-amber-200">P1 emergency approver</label>
             <input id="form-emergency-approver" type="text" placeholder="Name of the MD or designated approver" class="w-full bg-surface-950 border border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-200/40 focus:outline-none focus:border-amber-400">
-            <p class="text-[10px] text-amber-100/70">A named approver may authorize work before the intake checklist is complete. Log the ticket, including this name. Stage 5 still needs signed COCA and RFB.</p>
+            <p class="text-[10px] text-amber-100/70">A named approver may authorize work before the intake checklist is complete. Log the ticket, including this name. Stage 5 still follows the ticket type.</p>
           </div>
           <div>
             <label for="form-description" class="block text-xs font-semibold text-slate-300 mb-1">Details &amp; notes</label>
-            <textarea id="form-description" rows="3" placeholder="Scope notes, PO number, or what the originating department asked for..." class="w-full bg-surface-950 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"></textarea>
+            <textarea id="form-description" rows="3" placeholder="Scope notes, or what the originating department asked for..." class="w-full bg-surface-950 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"></textarea>
           </div>
           <div class="bg-surface-950/70 p-3.5 rounded-xl border border-slate-800 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
@@ -372,9 +415,10 @@
             <p class="text-xs font-bold text-emerald-300">Stage 5 — Completed &amp; Billed</p>
             <p class="text-[11px] text-emerald-100/70">A ticket is not complete until it is billed.</p>
             <label class="flex items-center gap-3 min-h-11 text-sm text-emerald-100">
-              <input id="form-coca" type="checkbox" class="w-5 h-5 accent-emerald-500"> Signed COCA received
+              <input id="form-coca" type="checkbox" class="w-5 h-5 accent-emerald-500">
+              <span id="form-proof-label">Signed COCA received</span>
             </label>
-            <label class="block text-[11px] text-emerald-100">Date received
+            <label class="block text-[11px] text-emerald-100"><span id="form-proof-date-label">Date received</span>
               <input id="form-coca-date" type="date" class="mt-1 w-full max-w-full min-w-0 min-h-11 bg-surface-950 border border-emerald-500/30 rounded-xl px-3 text-base text-emerald-50 focus:outline-none focus:border-emerald-400">
             </label>
             <label class="flex items-center gap-3 min-h-11 text-sm text-emerald-100">
@@ -510,7 +554,7 @@
     <div id="sop-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
       <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl max-h-[88vh] shadow-2xl flex flex-col overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-          <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-book-open text-brand-400"></i> BizOps SOP — Rev. 1</h3>
+          <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-book-open text-brand-400"></i> BizOps SOP — Rev. 2</h3>
           <button type="button" data-close-modal="sop-modal" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="px-5 pt-3 bg-surface-950/50 border-b border-slate-800 flex items-center gap-2 overflow-x-auto no-scrollbar">
@@ -548,7 +592,8 @@
               <p><strong class="text-cyan-300">Stage 2 — Accepted &amp; Queued.</strong> All three intake checks passed: written proof, mandatory inputs, and priority plus owner.</p>
               <p><strong class="text-amber-300">Stage 3 — In Progress.</strong> Work is underway.</p>
               <p><strong class="text-red-300">Stage 4 — Blocked.</strong> Name the blocking party, the reason, and a target unblock date. Blocked time stays visible. After 48 hours the ticket is flagged as escalated to the Managing Director.</p>
-              <p><strong class="text-emerald-300">Stage 5 — Completed &amp; Billed.</strong> Signed COCA received and RFB submitted to Finance, each with a date. A ticket is not complete until it is billed.</p>
+              <p><strong class="text-emerald-300">Stage 5 — Completed &amp; Billed.</strong> Billable tickets (supply, progress billing, PMS, repair, P1 emergency, and older tickets with no type) need Stage 5 proof and an RFB, each with a date. Proof can be signed COCA, a signed delivery receipt, or a signed service report. Pre-award, mobilization, and variation orders are not billed on their own: they close with a completion note. A variation order is invoiced later on a progress-billing ticket.</p>
+              <p><strong class="text-sky-300">Several tickets, one PO.</strong> Each ticket carries a PO / Job No. The PO is Complete only when every billable ticket on it is in Stage 5. Contract value is stored once per PO and is VAT-inclusive, as are ticket amounts.</p>
             </div>
             <div class="bg-red-950/30 p-3.5 rounded-xl border border-red-500/30">
               <h4 class="font-bold text-red-200 mb-1">Escalation</h4>
@@ -589,6 +634,19 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div id="po-summary-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+        <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-file-invoice-dollar text-sky-400"></i> PO Summary</h3>
+            <p class="text-[11px] text-slate-400 mt-1">Billed to date is Stage 5 progress billing only. Approved variation orders are separate, so they are not counted twice.</p>
+          </div>
+          <button type="button" data-close-modal="po-summary-modal" class="min-h-11 min-w-11 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="po-summary-body" class="p-4 sm:p-5 space-y-3 overflow-y-auto text-xs"></div>
       </div>
     </div>
 
