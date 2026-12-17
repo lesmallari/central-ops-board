@@ -43,10 +43,17 @@ function ticket(overrides = {}) {
     ticketType: "SUPPLY",
     poNumber: "PO-TEST-1",
     proofType: "COCA",
+    amount: 1000,
     ...overrides
   };
-  if (["STEP0", "MOBILIZATION", "VARIATION_ORDER"].includes(row.ticketType) && !Object.hasOwn(overrides, "proofType")) {
+  if (["STEP0", "COSTING_BOQ", "MOBILIZATION", "VARIATION_ORDER"].includes(row.ticketType) && !Object.hasOwn(overrides, "proofType")) {
     delete row.proofType;
+  }
+  if (["STEP0", "COSTING_BOQ", "MOBILIZATION"].includes(row.ticketType) && !Object.hasOwn(overrides, "amount")) {
+    delete row.amount;
+  }
+  if (["STEP0", "COSTING_BOQ"].includes(row.ticketType) && !Object.hasOwn(overrides, "quoteNo")) {
+    row.quoteNo = "Q-1";
   }
   for (const key of Object.keys(row)) {
     if (row[key] === undefined) delete row[key];
@@ -377,12 +384,14 @@ test("create requires ticketType and poNumber, except Step 0 and P1 emergency", 
 test("progress billing requires an amount, and retention is only allowed on that type", async () => {
   await claimAdmin();
   const admin = dbFor("md-uid", "les.mallari@gmail.com");
-  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-PB0`), ticket({
+  const progressBare = ticket({
     id: "BIZ-PB0",
     ticketType: "PROGRESS_BILLING",
     poNumber: "PO-1",
     proofType: "COCA"
-  })));
+  });
+  delete progressBare.amount;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-PB0`), progressBare));
   await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-PB1`), ticket({
     id: "BIZ-PB1",
     ticketType: "PROGRESS_BILLING",
@@ -391,7 +400,10 @@ test("progress billing requires an amount, and retention is only allowed on that
     amount: 180000,
     retention: true
   })));
-  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-AMT`), ticket({ id: "BIZ-AMT", amount: 10 })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-AMT`), ticket({ id: "BIZ-AMT", ticketType: "MOBILIZATION", poNumber: "PO-1", amount: 10 })));
+  const supplyBare = ticket({ id: "BIZ-NOAMT" });
+  delete supplyBare.amount;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-NOAMT`), supplyBare));
   await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-RET`), ticket({ id: "BIZ-RET", retention: false })));
   await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BADPROOF`), ticket({ id: "BIZ-BADPROOF", proofType: "INVOICE" })));
   await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-DR`), ticket({
@@ -407,7 +419,7 @@ test("mobilization closes with a note, and billable types cannot reach stage 5 w
     id: "BIZ-MOB",
     ticketType: "MOBILIZATION",
     poNumber: "PO-MOB",
-    columnId: "IN_PROGRESS",
+    columnId: "QUEUED",
     sourceEmail: "Gmail: thread",
     intakeSatisfied: true
   })));
@@ -561,5 +573,136 @@ test("a coordinator cannot spoof the updated-by email", async () => {
     updatedByEmail: "les.mallari@gmail.com",
     updatedByName: "Managing Director",
     updatedAt: "2026-12-14T07:00:00.000Z"
+  }));
+});
+
+test("downpayment lock, waiver, archive, and costing quote are enforced", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const moving = {
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    priority: "P2",
+    coordinator: "SC1"
+  };
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB2`), ticket({
+    id: "BIZ-MOB2",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-LOCK",
+    poDocId: "PO-LOCK",
+    createdByEmail: "sc1@mcps.test",
+    updatedByEmail: "sc1@mcps.test",
+    ...moving,
+    dpWaived: true,
+    dpWaiverReason: "Coordinator tried",
+    dpWaivedBy: "sc1@mcps.test",
+    dpWaivedAt: "2026-12-14T00:00:00.000Z"
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-HOLD`), ticket({
+    id: "BIZ-HOLD",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-HOLD",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    checklist: [{ label: "Credit Hold Flag (overdue clients)", done: true }],
+    dpWaived: true,
+    dpWaiverReason: "Should fail",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-14T00:00:00.000Z"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-WAV`), ticket({
+    id: "BIZ-WAV",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-WAV",
+    ...moving,
+    dpWaived: true,
+    dpWaiverReason: "Managing Director approved",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-14T00:00:00.000Z"
+  })));
+  await assertSucceeds(setDoc(doc(coordinator, `${POS}/PO-LOCK`), poRecord("PO-LOCK", {
+    updatedBy: "sc1@mcps.test",
+    dpCollectedForSo: true,
+    dpCollectedAt: "2026-12-14T00:00:00.000Z",
+    dpCollectedTicketId: "BIZ-DP"
+  })));
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB3`), ticket({
+    id: "BIZ-MOB3",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-LOCK",
+    poDocId: "PO-LOCK",
+    createdByEmail: "sc1@mcps.test",
+    updatedByEmail: "sc1@mcps.test",
+    ...moving
+  })));
+
+  const costing = ticket({ id: "BIZ-COST", ticketType: "COSTING_BOQ", poNumber: "" });
+  delete costing.quoteNo;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-COST`), costing));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-COST`), ticket({
+    id: "BIZ-COST",
+    ticketType: "COSTING_BOQ",
+    poNumber: "",
+    quoteNo: "Q-77"
+  })));
+
+  const p1 = ticket({
+    id: "BIZ-P1A",
+    ticketType: "P1_EMERGENCY",
+    priority: "P1",
+    proofType: "COCA",
+    columnId: "IN_PROGRESS",
+    emergencyApprover: "Managing Director",
+    sourceEmail: ""
+  });
+  delete p1.amount;
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-P1A`), p1));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-P1A`), {
+    columnId: "DONE",
+    cocaReceived: true,
+    cocaReceivedAt: "2026-12-14",
+    rfbSubmitted: true,
+    rfbSubmittedAt: "2026-12-14",
+    ...touch()
+  }));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-TEST`), ticket({
+    id: "BIZ-TEST",
+    isTest: true
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-TEST`), {
+    isTest: false,
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-14T10:00:00.000Z"
+  }));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-LIVE`), ticket({ id: "BIZ-LIVE" })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-LIVE`), {
+    archived: true,
+    archivedAt: "2026-12-14T10:00:00.000Z",
+    archivedBy: "les.mallari@gmail.com",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T10:00:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-TEST`), {
+    archived: true,
+    archivedAt: "2026-12-14T10:00:00.000Z",
+    archivedBy: "sc1@mcps.test",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-14T10:00:00.000Z"
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-TEST`), {
+    archived: true,
+    archivedAt: "2026-12-14T10:05:00.000Z",
+    archivedBy: "les.mallari@gmail.com",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T10:05:00.000Z")
   }));
 });

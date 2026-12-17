@@ -63,6 +63,16 @@
 /* Wins over Tailwind display utilities when a role should hide a control. */
 .force-hidden { display: none !important; }
 
+/* Below the desktop board, stats and filters start collapsed so tickets sit under the stage tabs. */
+@media (max-width: 1023px) {
+  #kpi-section.is-open { display: grid; }
+  #filter-controls.is-open { display: grid; }
+}
+@media (min-width: 1024px) {
+  #kpi-section { display: grid !important; }
+  #filter-controls { display: flex !important; }
+}
+
 input[type="date"],
 input[type="email"],
 input[type="password"],

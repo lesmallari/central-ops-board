@@ -37,29 +37,38 @@ export const DEPARTMENTS = ["SALES", "TECH", "FINANCE", "ADMIN", "MARKETING"];
  * later on a progress-billing ticket, so its amount is not added to "billed".
  */
 export const TICKET_TYPES = [
-  { id: "STEP0", label: "Pre-award capacity check", short: "Step 0", billable: false, poOptional: true, amount: false },
-  { id: "SUPPLY", label: "Supply delivery", short: "Supply", billable: true, poOptional: false, amount: false },
-  { id: "MOBILIZATION", label: "Installation / Mobilization", short: "Mobilization", billable: false, poOptional: false, amount: false },
-  { id: "PROGRESS_BILLING", label: "Progress billing", short: "Progress billing", billable: true, poOptional: false, amount: true },
-  { id: "VARIATION_ORDER", label: "Variation order", short: "Variation", billable: false, poOptional: false, amount: true },
-  { id: "PMS_VISIT", label: "PMS visit", short: "PMS", billable: true, poOptional: false, amount: false },
-  { id: "REPAIR", label: "Repair", short: "Repair", billable: true, poOptional: false, amount: false },
-  { id: "P1_EMERGENCY", label: "P1 emergency", short: "P1 emergency", billable: true, poOptional: true, amount: false }
+  { id: "STEP0", label: "Pre-award capacity check", short: "Step 0", billable: false, poOptional: true, amount: "no", quoteRequired: true },
+  { id: "COSTING_BOQ", label: "Costing / BOQ request", short: "Costing / BOQ", billable: false, poOptional: true, amount: "no", quoteRequired: true },
+  { id: "SUPPLY", label: "Supply delivery", short: "Supply", billable: true, poOptional: false, amount: "required" },
+  { id: "MOBILIZATION", label: "Installation / Mobilization", short: "Mobilization", billable: false, poOptional: false, amount: "no" },
+  { id: "DOWNPAYMENT", label: "Downpayment", short: "Downpayment", billable: true, poOptional: false, amount: "required" },
+  { id: "PROGRESS_BILLING", label: "Progress billing", short: "Progress billing", billable: true, poOptional: false, amount: "required" },
+  { id: "VARIATION_ORDER", label: "Variation order", short: "Variation", billable: false, poOptional: false, amount: "required" },
+  { id: "PMS_VISIT", label: "PMS visit", short: "PMS", billable: true, poOptional: false, amount: "required" },
+  { id: "REPAIR", label: "Repair", short: "Repair", billable: true, poOptional: false, amount: "required" },
+  { id: "P1_EMERGENCY", label: "P1 emergency", short: "P1 emergency", billable: true, poOptional: true, amount: "close" }
 ];
 
 /**
  * Stage 5 proof types for billable tickets.
  * Restrict later to COCA-only by changing this one list.
+ * DOWNPAYMENT must use SIGNED_SO_PO.
  */
-export const PROOF_TYPES = ["COCA", "SIGNED_DR", "SIGNED_SERVICE_REPORT"];
+export const PROOF_TYPES = ["COCA", "SIGNED_DR", "SIGNED_SERVICE_REPORT", "SIGNED_SO_PO"];
 
 export const PROOF_LABELS = {
   COCA: "Signed COCA",
   SIGNED_DR: "Signed delivery receipt",
-  SIGNED_SERVICE_REPORT: "Signed service report"
+  SIGNED_SERVICE_REPORT: "Signed service report",
+  SIGNED_SO_PO: "Signed SO / PO"
 };
 
 export const P1_PO_PLACEHOLDER = "P1-PENDING";
+export const SO_PENDING = "SO-PENDING";
+export const PRE_AWARD_TYPES = ["STEP0", "COSTING_BOQ"];
+export const PRE_AWARD_CHECKLIST = ["Scope Brief / BOQ"];
+export const CREDIT_HOLD_LABEL = "Credit Hold Flag (overdue clients)";
+export const BILLED_AMOUNT_TYPES = ["DOWNPAYMENT", "PROGRESS_BILLING", "SUPPLY", "PMS_VISIT", "REPAIR", "P1_EMERGENCY"];
 export const MD_REVIEW_AMOUNT = 100000;
 export const SAMPLE_PO = "PO-2026-0142";
 export const SAMPLE_CONTRACT_VALUE = 2000000;
@@ -112,13 +121,19 @@ export function stageName(id) {
   return id || "Unknown";
 }
 
-export function checklistFor(dept) {
-  return (MANDATORY_INPUTS[dept] || []).map((label) => ({ label, done: false }));
+export function isPreAward(ticketOrType) {
+  const type = typeof ticketOrType === "string" ? ticketOrType : ticketOrType?.ticketType;
+  return PRE_AWARD_TYPES.includes(type);
+}
+
+export function checklistFor(dept, ticketType) {
+  const labels = isPreAward(ticketType) ? PRE_AWARD_CHECKLIST : (MANDATORY_INPUTS[dept] || []);
+  return labels.map((label) => ({ label, done: false }));
 }
 
 /** Keep ticks for matching labels and keep any older checklist rows. */
-export function mergeChecklist(dept, existing) {
-  const required = MANDATORY_INPUTS[dept] || [];
+export function mergeChecklist(dept, existing, ticketType) {
+  const required = isPreAward(ticketType) ? PRE_AWARD_CHECKLIST : (MANDATORY_INPUTS[dept] || []);
   const old = Array.isArray(existing) ? existing : [];
   const result = required.map((label) => {
     const found = old.find((item) => item && item.label === label);
@@ -147,7 +162,7 @@ export function intakeMissing(ticket) {
   if (!clean(ticket.sourceEmail)) missing.push("Source email reference or link");
   if (!["P1", "P2", "P3"].includes(ticket.priority)) missing.push("Priority (P1, P2, or P3)");
   if (!COORDINATORS.some((c) => c.id === ticket.coordinator)) missing.push("Owning coordinator (SC1, SC2, SC3, or TC)");
-  const required = MANDATORY_INPUTS[ticket.sourceDept];
+  const required = isPreAward(ticket) ? PRE_AWARD_CHECKLIST : MANDATORY_INPUTS[ticket.sourceDept];
   if (!required) {
     missing.push("Originating department must be Sales, Tech, Finance, or Admin");
   } else {
@@ -213,6 +228,53 @@ export function poDocId(poNumber) {
   return id;
 }
 
+export function isPendingSo(value) {
+  const po = normalizePoNumber(value);
+  return po === P1_PO_PLACEHOLDER || po === SO_PENDING;
+}
+
+export function creditHoldTicked(ticket) {
+  const list = Array.isArray(ticket?.checklist) ? ticket.checklist : [];
+  return list.some((row) => row && row.label === CREDIT_HOLD_LABEL && row.done === true);
+}
+
+export function activeSoTickets(poNumber, tickets, exceptId) {
+  const po = normalizePoNumber(poNumber);
+  if (!po) return [];
+  return (tickets || []).filter((row) => {
+    if (!row || row.archived === true || row.id === exceptId) return false;
+    return normalizePoNumber(row.poNumber) === po;
+  });
+}
+
+export function soHasCreditHold(poNumber, tickets, self) {
+  if (creditHoldTicked(self)) return true;
+  return activeSoTickets(poNumber, tickets, self?.id).some(creditHoldTicked);
+}
+
+export function downpaymentCollected(poNumber, tickets) {
+  const po = normalizePoNumber(poNumber);
+  if (!po) return false;
+  return (tickets || []).some((row) => row
+    && row.archived !== true
+    && row.ticketType === "DOWNPAYMENT"
+    && row.dpCollected === true
+    && normalizePoNumber(row.poNumber) === po);
+}
+
+export function mobilizationDpMissing(ticket, tickets = []) {
+  if (ticket?.ticketType !== "MOBILIZATION") return [];
+  if (downpaymentCollected(ticket.poNumber, tickets)) return [];
+  const waived = ticket.dpWaived === true && clean(ticket.dpWaiverReason) && clean(ticket.dpWaivedBy);
+  if (waived) {
+    if (soHasCreditHold(ticket.poNumber, tickets, ticket)) {
+      return ["MD waiver is blocked while Credit Hold Flag (overdue clients) is ticked on this sales order"];
+    }
+    return [];
+  }
+  return ["Downpayment collected for this SO Number, or an MD waiver"];
+}
+
 export function needsMdReview(ticket) {
   return Boolean(ticket)
     && ticket.ticketType === "VARIATION_ORDER"
@@ -268,14 +330,45 @@ export function typeIssues(draft, options = {}) {
     return missing;
   }
   const po = normalizePoNumber(draft.poNumber);
-  if (po.includes("~")) missing.push("PO / Job No. cannot include ~");
-  else if (po.length >= 100) missing.push("PO / Job No. is too long");
-  else if (!meta.poOptional && !po) missing.push("PO / Job No.");
+  if (po.includes("~")) missing.push("SO Number cannot include ~");
+  else if (po.length >= 100) missing.push("SO Number is too long");
+  else if (!meta.poOptional && !po) missing.push("SO Number");
 
-  if (meta.amount) {
+  const closing = Boolean(options.closing) || draft.columnId === "DONE";
+  const needsAmount = meta.amount === "required" || (meta.amount === "close" && closing);
+  if (needsAmount) {
     if (!isValidAmount(draft.amount)) missing.push("Amount (VAT-inclusive, ₱)");
+  } else if (meta.amount === "close") {
+    if (draft.amount !== undefined && draft.amount !== null && draft.amount !== "" && !isValidAmount(draft.amount)) {
+      missing.push("Amount (VAT-inclusive, ₱)");
+    }
   } else if (draft.amount !== undefined && draft.amount !== null && draft.amount !== "") {
-    missing.push("Amount is only used on progress billing and variation orders");
+    missing.push("Amount is not used on this ticket type");
+  }
+
+  if (meta.quoteRequired) {
+    if (!clean(draft.quoteNo)) missing.push("Quote No.");
+    else if (clean(draft.quoteNo).length >= 80) missing.push("Quote No. is too long");
+  } else if (clean(draft.quoteNo).length >= 80) {
+    missing.push("Quote No. is too long");
+  }
+
+  if (type === "DOWNPAYMENT") {
+    if (draft.proofType && draft.proofType !== "SIGNED_SO_PO") missing.push("Downpayment proof must be Signed SO / PO");
+    if (draft.dpCollected === true && !clean(draft.dpCollectedAt)) missing.push("Date downpayment was collected");
+    else if (draft.dpCollected !== undefined && draft.dpCollected !== null && typeof draft.dpCollected !== "boolean") {
+      missing.push("Downpayment collected");
+    }
+  } else if (draft.dpCollected === true) {
+    missing.push("Downpayment collected is only for a downpayment ticket");
+  }
+
+  if (type === "PROGRESS_BILLING") {
+    if (draft.dpRecouped !== undefined && draft.dpRecouped !== null && draft.dpRecouped !== "" && !isValidAmount(draft.dpRecouped)) {
+      missing.push("DP recouped (VAT-inclusive, ₱)");
+    }
+  } else if (draft.dpRecouped !== undefined && draft.dpRecouped !== null && draft.dpRecouped !== "") {
+    missing.push("DP recouped is only for progress billing");
   }
 
   if (type === "PROGRESS_BILLING") {
@@ -287,7 +380,9 @@ export function typeIssues(draft, options = {}) {
   }
 
   if (meta.billable) {
-    if (!PROOF_TYPES.includes(draft.proofType)) missing.push("Stage 5 proof type");
+    if (type === "DOWNPAYMENT") {
+      if (draft.proofType !== "SIGNED_SO_PO") missing.push("Stage 5 proof type");
+    } else if (!PROOF_TYPES.includes(draft.proofType)) missing.push("Stage 5 proof type");
   } else if (draft.proofType) {
     missing.push("Stage 5 proof type is only for billable tickets");
   }
@@ -309,10 +404,17 @@ export function disallowedFieldKeys(draft) {
   const meta = ticketTypeMeta(draft.ticketType);
   if (!meta) return [];
   const drop = [];
-  if (!meta.amount) drop.push("amount");
-  if (draft.ticketType !== "PROGRESS_BILLING") drop.push("retention");
+  if (meta.amount === "no") drop.push("amount");
+  if (draft.ticketType !== "PROGRESS_BILLING") {
+    drop.push("retention");
+    drop.push("dpRecouped");
+  }
   if (!meta.billable) drop.push("proofType");
   if (draft.ticketType !== "VARIATION_ORDER") drop.push("clientApprovalRef");
+  if (draft.ticketType !== "DOWNPAYMENT") {
+    drop.push("dpCollected");
+    drop.push("dpCollectedAt");
+  }
   return drop;
 }
 
@@ -325,7 +427,7 @@ function unique(list) {
  * Returned is always allowed. Leaving Intake/Returned for real work is not,
  * unless the intake checklist passes or a named P1 approver is set.
  */
-export function canMove(ticket, target) {
+export function canMove(ticket, target, context = {}) {
   if (!ticket) return { ok: false, missing: ["Ticket not found"], hint: "This ticket is no longer on the board." };
   if (!COLUMNS.some((c) => c.id === target)) {
     return { ok: false, missing: ["Unknown stage"], hint: "That stage is not part of Rev. 1." };
@@ -334,7 +436,7 @@ export function canMove(ticket, target) {
   if (target === "RETURNED") return { ok: true, missing: [], hint: "" };
 
   const missing = [];
-  missing.push(...typeIssues(ticket, { creating: false }));
+  missing.push(...typeIssues(ticket, { creating: false, closing: target === "DONE" }));
   const fromIntake = INTAKE_SIDE.has(ticket.columnId) || !ticket.columnId;
   if (fromIntake && WORKING.has(target) && !isP1Emergency(ticket)) {
     missing.push(...intakeMissing(ticket));
@@ -345,6 +447,9 @@ export function canMove(ticket, target) {
   }
   if (target === "BLOCKED") missing.push(...blockedMissing(ticket));
   if (target === "DONE") missing.push(...stage5Missing(ticket));
+  if (ticket.ticketType === "MOBILIZATION" && target === "IN_PROGRESS") {
+    missing.push(...mobilizationDpMissing(ticket, context.tickets || []));
+  }
 
   const items = unique(missing);
   if (!items.length) return { ok: true, missing: [], hint: "" };
@@ -353,19 +458,22 @@ export function canMove(ticket, target) {
   const intakeBlocked = fromIntake && WORKING.has(target) && !isP1Emergency(ticket) && intakeMissing(ticket).length > 0;
   if (intakeBlocked) hint = INTAKE_HINT;
   else if (target === "BLOCKED" && blockedMissing(ticket).length) hint = BLOCKED_HINT;
+  else if (target === "IN_PROGRESS" && ticket.ticketType === "MOBILIZATION" && mobilizationDpMissing(ticket, context.tickets || []).length) {
+    hint = "Mobilization stays in Stage 2 until downpayment is collected for this SO Number, or the Managing Director records a waiver. A waiver is blocked while Credit Hold Flag (overdue clients) is ticked.";
+  }
   else if (target === "DONE" && stage5Missing(ticket).length) hint = stage5Hint(ticket);
-  else if (typeIssues(ticket, { creating: false }).length) hint = "Check the ticket type, PO number, and amount before moving it.";
+  else if (typeIssues(ticket, { creating: false, closing: target === "DONE" }).length) hint = "Check the ticket type, SO Number, and amount before moving it.";
   return { ok: false, missing: items, hint };
 }
 
 /** Save from the edit form: new tickets may sit in Intake incomplete. */
-export function validateDraft(previous, draft) {
+export function validateDraft(previous, draft, context = {}) {
   if (!clean(draft?.title)) {
     return { ok: false, missing: ["Request title"], hint: "A request needs a title." };
   }
-  const issues = typeIssues(draft, { creating: !previous });
+  const issues = typeIssues(draft, { creating: !previous, closing: draft?.columnId === "DONE" });
   if (issues.length) {
-    return { ok: false, missing: issues, hint: "Check the ticket type, PO number, and amount." };
+    return { ok: false, missing: issues, hint: "Check the ticket type, SO Number, and amount." };
   }
   if (!previous && draft.columnId === "INTAKE") return { ok: true, missing: [], hint: "" };
   if (previous && previous.columnId === draft.columnId) {
@@ -381,7 +489,7 @@ export function validateDraft(previous, draft) {
   }
   // Gates apply to the fields being saved, from the stage the ticket is in now.
   const origin = previous ? previous.columnId : "INTAKE";
-  return canMove({ ...draft, columnId: origin }, draft.columnId);
+  return canMove({ ...draft, columnId: origin }, draft.columnId, context);
 }
 
 export function returnedItems(ticket) {
@@ -403,8 +511,22 @@ export function stagePatch(ticket, target, nowIso) {
     if (ticket.columnId !== "BLOCKED" || !ticket.blockedAt) patch.blockedAt = nowIso;
   } else if (ticket.columnId === "BLOCKED" || ticket.isBlocked) {
     patch.isBlocked = false;
+    if (ticket.columnId === "BLOCKED" && ticket.blockedAt) {
+      const add = pausedMs(ticket, nowIso);
+      if (add > 0) patch.slaPausedMs = (Number(ticket.slaPausedMs) || 0) + add;
+    }
   }
+  if (target === "QUEUED" && !ticket.acceptedAt) patch.acceptedAt = nowIso;
+  if (target === "IN_PROGRESS" && !ticket.dispatchedAt) patch.dispatchedAt = nowIso;
   return patch;
+}
+
+function pausedMs(ticket, nowIso) {
+  const start = Date.parse(ticket.blockedAt);
+  const end = Date.parse(nowIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+  if (ticket.priority === "P3") return businessElapsedMs(start, end);
+  return end - start;
 }
 
 /**
@@ -487,6 +609,75 @@ export function formatBizId(n) {
   return `BIZ-${n}`;
 }
 
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const SLA_TARGETS_MS = {
+  P1: 4 * 60 * 60 * 1000,
+  P2: 24 * 60 * 60 * 1000,
+  P3: 3 * 24 * 60 * 60 * 1000
+};
+
+function manilaParts(ms) {
+  const shifted = new Date(ms + MANILA_OFFSET_MS);
+  return {
+    y: shifted.getUTCFullYear(),
+    m: shifted.getUTCMonth(),
+    d: shifted.getUTCDate(),
+    day: shifted.getUTCDay()
+  };
+}
+
+function nextManilaMidnight(ms) {
+  const parts = manilaParts(ms);
+  return Date.UTC(parts.y, parts.m, parts.d + 1) - MANILA_OFFSET_MS;
+}
+
+/** Weekday time in Asia/Manila. Weekends add nothing. Holidays are not skipped. */
+export function businessElapsedMs(startMs, endMs) {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
+  let cursor = startMs;
+  let total = 0;
+  let guard = 0;
+  while (cursor < endMs && guard < 4000) {
+    guard += 1;
+    const day = manilaParts(cursor).day;
+    const sliceEnd = Math.min(endMs, nextManilaMidnight(cursor));
+    if (day !== 0 && day !== 6) total += sliceEnd - cursor;
+    cursor = sliceEnd;
+  }
+  return total;
+}
+
+function clockElapsed(ticket, startMs, endMs) {
+  if (ticket?.priority === "P3") return businessElapsedMs(startMs, endMs);
+  return Math.max(0, endMs - startMs);
+}
+
+/**
+ * SLA runs from Stage 2 entry until Stage 3 entry, and pauses for all of Stage 4.
+ * Legacy Stage 2 tickets with no acceptedAt use updatedAt or createdAt and are marked estimated.
+ * Returns null when the clock is not running (not in Stage 2, or Blocked — Blocked keeps the 48h flag).
+ */
+export function slaStatus(ticket, now = Date.now()) {
+  if (!ticket || ticket.archived === true || ticket.columnId !== "QUEUED") return null;
+  const target = SLA_TARGETS_MS[ticket.priority];
+  if (!target) return null;
+  const estimated = !ticket.acceptedAt;
+  const startIso = ticket.acceptedAt || ticket.updatedAt || ticket.createdAt;
+  const start = Date.parse(startIso || "");
+  if (!Number.isFinite(start)) return null;
+  const elapsed = Math.max(0, clockElapsed(ticket, start, now) - (Number(ticket.slaPausedMs) || 0));
+  const ratio = elapsed / target;
+  let state = "ok";
+  if (ratio >= 1) state = "breached";
+  else if (ratio >= 0.75) state = "due";
+  const est = estimated ? " (est.)" : "";
+  let label = "";
+  if (state === "breached") label = `SLA breached${est}`;
+  else if (state === "due" && ticket.priority === "P3") label = `Due soon · 2 business days+${est}`;
+  else if (state === "due") label = `Due soon${est}`;
+  return { state, estimated, elapsed, target, ratio, label };
+}
+
 const HISTORY_FIELDS = {
   title: "title",
   client: "client",
@@ -507,12 +698,18 @@ const HISTORY_FIELDS = {
   rfbSubmittedAt: "RFB date",
   missingItems: "missing items",
   ticketType: "ticket type",
-  poNumber: "PO number",
+  poNumber: "SO number",
   amount: "amount",
   proofType: "stage 5 proof",
   completionNote: "completion note",
   clientApprovalRef: "client approval",
-  retention: "retention"
+  retention: "retention",
+  quoteNo: "quote number",
+  dpCollected: "downpayment collected",
+  dpRecouped: "DP recouped",
+  isTest: "test ticket",
+  acceptedAt: "accepted at",
+  dispatchedAt: "dispatched at"
 };
 
 export function historySummary(before, after) {
@@ -536,7 +733,9 @@ export const MUTABLE_KEYS = [
   "cocaReceived", "cocaReceivedAt", "rfbSubmitted", "rfbSubmittedAt",
   "intakeSatisfied", "legacyCompleted", "migratedFrom", "rev1Migrated",
   "ticketType", "poNumber", "amount", "proofType", "completionNote",
-  "clientApprovalRef", "retention"
+  "clientApprovalRef", "retention", "quoteNo", "dpCollected", "dpCollectedAt",
+  "dpRecouped", "dpWaived", "dpWaiverReason", "dpWaivedBy", "dpWaivedAt",
+  "acceptedAt", "dispatchedAt", "slaPausedMs", "isTest", "archived", "archivedAt", "archivedBy"
 ];
 
 export function changedKeys(before, after, keys = MUTABLE_KEYS) {
@@ -609,6 +808,8 @@ export function summarizePurchaseOrders(tickets, poDocs = []) {
         stages: Object.fromEntries(COLUMNS.map((col) => [col.id, 0])),
         ticketCount: 0,
         billed: 0,
+        dpBilled: 0,
+        dpRecouped: 0,
         retentionBilled: 0,
         approvedVo: 0,
         pendingVo: 0,
@@ -623,7 +824,7 @@ export function summarizePurchaseOrders(tickets, poDocs = []) {
   };
 
   for (const raw of tickets || []) {
-    if (!raw || String(raw.id || "").startsWith("_")) continue;
+    if (!raw || String(raw.id || "").startsWith("_") || raw.archived === true) continue;
     const ticket = displayTicket(raw);
     const group = ensure(ticket.poNumber);
     group.ticketCount += 1;
@@ -633,9 +834,14 @@ export function summarizePurchaseOrders(tickets, poDocs = []) {
       group.billableCount += 1;
       if (ticket.columnId === "DONE") group.billableDone += 1;
     }
-    if (ticket.ticketType === "PROGRESS_BILLING" && ticket.columnId === "DONE" && isValidAmount(ticket.amount)) {
+    if (ticket.columnId === "DONE" && BILLED_AMOUNT_TYPES.includes(ticket.ticketType) && isValidAmount(ticket.amount)) {
       group.billed += ticket.amount;
-      if (ticket.retention === true) group.retentionBilled += ticket.amount;
+      if (ticket.ticketType === "DOWNPAYMENT") group.dpBilled += ticket.amount;
+      if (ticket.ticketType === "PROGRESS_BILLING" && ticket.retention === true) group.retentionBilled += ticket.amount;
+    }
+    if (ticket.ticketType === "PROGRESS_BILLING" && ticket.columnId === "DONE" && isValidAmount(ticket.dpRecouped)) {
+      group.dpRecouped += ticket.dpRecouped;
+      group.billed -= ticket.dpRecouped;
     }
     if (ticket.ticketType === "VARIATION_ORDER" && isValidAmount(ticket.amount)) {
       if (clean(ticket.clientApprovalRef)) group.approvedVo += ticket.amount;
@@ -668,6 +874,8 @@ export function summarizePurchaseOrders(tickets, poDocs = []) {
       stageLabel: stageCountLabel(group.stages),
       ticketCount: group.ticketCount,
       billed: roundMoney(group.billed),
+      dpBilled: roundMoney(group.dpBilled),
+      dpRecouped: roundMoney(group.dpRecouped),
       retentionBilled: roundMoney(group.retentionBilled),
       approvedVo: roundMoney(group.approvedVo),
       pendingVo: roundMoney(group.pendingVo),
@@ -713,9 +921,26 @@ export function sampleTicketDrafts(now = new Date()) {
       columnId: "INTAKE",
       ticketType: "STEP0",
       poNumber: "",
+      quoteNo: "Q-2026-088",
       sourceEmail: "Gmail: Vertis North capacity check",
-      description: "Step 0, before a PO exists. No amount. Stays in Intake until the sales checklist is complete.",
-      checklist: partialSales
+      description: "Step 0, before an SO exists. Quote number is required. No amount. Intake only needs the scope brief.",
+      checklist: checklistFor("SALES", "STEP0").map((item) => ({ ...item, done: false }))
+    },
+    {
+      ...base,
+      title: "Vertis North — costing / BOQ request",
+      client: "Vertis North Tower",
+      sourceDept: "SALES",
+      targetDept: "TECH",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "QUEUED",
+      ticketType: "COSTING_BOQ",
+      poNumber: "",
+      quoteNo: "Q-2026-091",
+      sourceEmail: "Gmail: Vertis North BOQ request",
+      description: "Pre-award costing. SO Number is optional. Closes with a completion note, not a bill.",
+      checklist: checklistFor("SALES", "COSTING_BOQ").map((item) => ({ ...item, done: true }))
     },
     {
       ...base,
@@ -728,6 +953,7 @@ export function sampleTicketDrafts(now = new Date()) {
       columnId: "QUEUED",
       ticketType: "SUPPLY",
       poNumber: SAMPLE_PO,
+      amount: 420000,
       proofType: "COCA",
       sourceEmail: "Gmail: Vertis North delivery schedule",
       description: "Supply delivery on the tower PO. Stage 5 will need signed proof and an RFB.",
@@ -741,11 +967,11 @@ export function sampleTicketDrafts(now = new Date()) {
       targetDept: "TECH",
       coordinator: "TC",
       priority: "P2",
-      columnId: "IN_PROGRESS",
+      columnId: "QUEUED",
       ticketType: "MOBILIZATION",
       poNumber: SAMPLE_PO,
       sourceEmail: "Gmail: Vertis North mobilization",
-      description: "Non-billable. Close Stage 5 with a completion note. The invoice is a separate progress-billing ticket.",
+      description: "Stays in Stage 2 until the downpayment on this SO Number is collected, or the Managing Director waives it.",
       checklist: doneList("TECH")
     },
     {
@@ -816,6 +1042,7 @@ export function sampleTicketDrafts(now = new Date()) {
       columnId: "IN_PROGRESS",
       ticketType: "REPAIR",
       poNumber: SAMPLE_PO,
+      amount: 35000,
       proofType: "SIGNED_SERVICE_REPORT",
       sourceEmail: "Gmail: Vertis North repair",
       description: "Billable repair. Stage 5 proof is the signed service report, plus RFB.",
@@ -832,6 +1059,7 @@ export function sampleTicketDrafts(now = new Date()) {
       columnId: "QUEUED",
       ticketType: "PMS_VISIT",
       poNumber: SAMPLE_PO,
+      amount: 18000,
       proofType: "SIGNED_DR",
       sourceEmail: "Gmail: Vertis North PMS",
       description: "Billable PMS visit on the same PO.",
@@ -848,9 +1076,10 @@ export function sampleTicketDrafts(now = new Date()) {
       columnId: "BLOCKED",
       ticketType: "P1_EMERGENCY",
       poNumber: P1_PO_PLACEHOLDER,
+      amount: 50000,
       proofType: "COCA",
       sourceEmail: "Gmail: emergency feeder trip",
-      description: "P1 emergency lane. PO may stay blank or P1-PENDING until the number arrives. Stage 5 still needs proof and RFB.",
+      description: "P1 emergency lane. SO Number may stay blank or SO-PENDING. Older tickets may still say P1-PENDING. Amount can wait until Stage 5.",
       checklist: doneList("ADMIN"),
       isBlocked: true,
       blockingParty: "Site admin — Vertis North",
@@ -858,6 +1087,46 @@ export function sampleTicketDrafts(now = new Date()) {
       unblockBy: day,
       blockedAt,
       emergencyApprover: "Managing Director"
+    },
+    {
+      ...base,
+      title: "Vertis North — downpayment collected",
+      client: "Vertis North Tower",
+      sourceDept: "FINANCE",
+      targetDept: "FINANCE",
+      coordinator: "SC2",
+      priority: "P2",
+      columnId: "DONE",
+      ticketType: "DOWNPAYMENT",
+      poNumber: SAMPLE_PO,
+      amount: 200000,
+      proofType: "SIGNED_SO_PO",
+      dpCollected: true,
+      dpCollectedAt: day,
+      sourceEmail: "Gmail: Vertis North downpayment",
+      description: "Accounting confirmed collection. Mobilization on this SO Number may leave Stage 2.",
+      checklist: doneList("FINANCE"),
+      cocaReceived: true,
+      cocaReceivedAt: day,
+      rfbSubmitted: true,
+      rfbSubmittedAt: day
+    },
+    {
+      ...base,
+      title: "Dry-run layout check",
+      client: "Internal",
+      sourceDept: "SALES",
+      targetDept: "TECH",
+      coordinator: "SC1",
+      priority: "P3",
+      columnId: "INTAKE",
+      ticketType: "STEP0",
+      poNumber: "",
+      quoteNo: "Q-TEST-1",
+      isTest: true,
+      sourceEmail: "Gmail: dry run",
+      description: "Test ticket. Clear dry-run archives it and leaves live tickets alone.",
+      checklist: checklistFor("SALES", "STEP0")
     }
   ];
 }

@@ -188,43 +188,50 @@ service cloud.firestore {
     function knownTicketType() {
       return hasTicketType()
         && request.resource.data.ticketType in [
-          'STEP0', 'SUPPLY', 'MOBILIZATION', 'PROGRESS_BILLING',
-          'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+          'STEP0', 'COSTING_BOQ', 'SUPPLY', 'MOBILIZATION', 'DOWNPAYMENT',
+          'PROGRESS_BILLING', 'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
         ];
     }
 
     function billableType() {
       return hasTicketType()
         && request.resource.data.ticketType in [
-          'SUPPLY', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+          'SUPPLY', 'DOWNPAYMENT', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
         ];
     }
 
     function nonBillableType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['STEP0', 'MOBILIZATION', 'VARIATION_ORDER'];
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'VARIATION_ORDER'];
     }
 
-    function amountType() {
+    function amountRequiredType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['PROGRESS_BILLING', 'VARIATION_ORDER'];
+        && request.resource.data.ticketType in [
+          'SUPPLY', 'DOWNPAYMENT', 'PROGRESS_BILLING', 'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR'
+        ];
+    }
+
+    function amountForbiddenType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION'];
     }
 
     function poOptionalType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['STEP0', 'P1_EMERGENCY'];
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'P1_EMERGENCY'];
     }
 
     function storedBillable() {
       return 'ticketType' in resource.data
         && resource.data.ticketType in [
-          'SUPPLY', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+          'SUPPLY', 'DOWNPAYMENT', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
         ];
     }
 
     function storedNonBillable() {
       return 'ticketType' in resource.data
-        && resource.data.ticketType in ['STEP0', 'MOBILIZATION', 'VARIATION_ORDER'];
+        && resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'VARIATION_ORDER'];
     }
 
     function ticketTypeOkOnCreate() {
@@ -278,11 +285,22 @@ service cloud.firestore {
         !hasTicketType()
         && (!('amount' in request.resource.data) || amountValueOk())
       ) || (
-        amountType()
+        amountRequiredType()
         && amountValueOk()
       ) || (
         hasTicketType()
-        && !amountType()
+        && request.resource.data.ticketType == 'P1_EMERGENCY'
+        && (
+          (
+            request.resource.data.columnId != 'DONE'
+            && (!('amount' in request.resource.data) || amountValueOk())
+          ) || (
+            request.resource.data.columnId == 'DONE'
+            && amountValueOk()
+          )
+        )
+      ) || (
+        amountForbiddenType()
         && !('amount' in request.resource.data)
       );
     }
@@ -297,10 +315,16 @@ service cloud.firestore {
     }
 
     // Keep this list identical to PROOF_TYPES in sop.js.
+    // Downpayment must use SIGNED_SO_PO. Other billable types may use any entry.
     function proofTypeOk() {
       return (
+        hasTicketType()
+        && request.resource.data.ticketType == 'DOWNPAYMENT'
+        && request.resource.data.proofType == 'SIGNED_SO_PO'
+      ) || (
         billableType()
-        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT']
+        && request.resource.data.ticketType != 'DOWNPAYMENT'
+        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT', 'SIGNED_SO_PO']
       ) || (
         !billableType()
         && !('proofType' in request.resource.data)
@@ -395,13 +419,266 @@ service cloud.firestore {
         );
     }
 
+    function quoteNoOk() {
+      return (
+        !('quoteNo' in request.resource.data)
+        || (
+          request.resource.data.quoteNo is string
+          && request.resource.data.quoteNo.size() < 80
+        )
+      ) && (
+        !hasTicketType()
+        || !(request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ'])
+        || (
+          'quoteNo' in request.resource.data
+          && request.resource.data.quoteNo is string
+          && request.resource.data.quoteNo.size() > 0
+        )
+      );
+    }
+
+    function dpCollectedOk() {
+      return !('dpCollected' in request.resource.data)
+        || (
+          hasTicketType()
+          && request.resource.data.ticketType == 'DOWNPAYMENT'
+          && request.resource.data.dpCollected is bool
+          && (
+            request.resource.data.dpCollected == false
+            || (
+              request.resource.data.dpCollectedAt is string
+              && request.resource.data.dpCollectedAt.size() > 8
+              && request.resource.data.dpCollectedAt.size() < 40
+            )
+          )
+        );
+    }
+
+    function dpRecoupedOk() {
+      return !('dpRecouped' in request.resource.data)
+        || (
+          hasTicketType()
+          && request.resource.data.ticketType == 'PROGRESS_BILLING'
+          && request.resource.data.dpRecouped is number
+          && request.resource.data.dpRecouped >= 0
+          && request.resource.data.dpRecouped <= 1000000000000
+        );
+    }
+
+    function creditHoldOnTicket() {
+      return 'checklist' in request.resource.data
+        && request.resource.data.checklist is list
+        && request.resource.data.checklist.hasAny([{
+          'label': 'Credit Hold Flag (overdue clients)',
+          'done': true
+        }]);
+    }
+
+    // The downpayment lock for mobilization is enforced in the board, which
+    // also writes dpCollectedForSo on the SO document. A get() of that
+    // document inside the ticket rule exceeds the 1000-expression budget.
+    // Waiver fields are enforced here: admin only, reason required, and a
+    // credit hold on this ticket blocks a new waiver.
+    function waiverRequested() {
+      return 'dpWaived' in request.resource.data && request.resource.data.dpWaived == true;
+    }
+
+    function waiverShapeOk() {
+      return waiverRequested()
+        && isAdmin()
+        && 'dpWaiverReason' in request.resource.data
+        && request.resource.data.dpWaiverReason is string
+        && request.resource.data.dpWaiverReason.size() > 0
+        && request.resource.data.dpWaiverReason.size() < 500
+        && 'dpWaivedBy' in request.resource.data
+        && request.resource.data.dpWaivedBy == authEmail()
+        && 'dpWaivedAt' in request.resource.data
+        && request.resource.data.dpWaivedAt is string
+        && request.resource.data.dpWaivedAt.size() > 10
+        && request.resource.data.dpWaivedAt.size() < 40
+        && !creditHoldOnTicket();
+    }
+
+    function waiverUnchanged() {
+      return 'dpWaived' in resource.data
+        && resource.data.dpWaived == true
+        && waiverRequested()
+        && 'dpWaiverReason' in resource.data
+        && 'dpWaiverReason' in request.resource.data
+        && request.resource.data.dpWaiverReason == resource.data.dpWaiverReason
+        && 'dpWaivedBy' in resource.data
+        && 'dpWaivedBy' in request.resource.data
+        && request.resource.data.dpWaivedBy == resource.data.dpWaivedBy
+        && 'dpWaivedAt' in resource.data
+        && 'dpWaivedAt' in request.resource.data
+        && request.resource.data.dpWaivedAt == resource.data.dpWaivedAt;
+    }
+
+    function waiverFieldsOkOnCreate() {
+      return !waiverRequested() || waiverShapeOk();
+    }
+
+    function waiverFieldsOkOnUpdate() {
+      return !waiverRequested() || waiverUnchanged() || waiverShapeOk();
+    }
+
+    function soDpCollected() {
+      return 'poNumber' in request.resource.data
+        && request.resource.data.poNumber is string
+        && request.resource.data.poNumber.size() > 0
+        && 'poDocId' in request.resource.data
+        && request.resource.data.poDocId is string
+        && request.resource.data.poDocId.size() > 0
+        && request.resource.data.poDocId.size() < 160
+        && !request.resource.data.poDocId.matches('.*/.*')
+        && request.resource.data.poNumber.split('/') == request.resource.data.poDocId.split('~')
+        && exists(/databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/pos/$(request.resource.data.poDocId))
+        && get(/databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/pos/$(request.resource.data.poDocId)).data.dpCollectedForSo == true;
+    }
+
+    function mobilizationWaiverOk() {
+      return waiverRequested()
+        && !creditHoldOnTicket()
+        && (waiverShapeOk() || waiverUnchanged());
+    }
+
+    function mobilizationDpOkOnCreate() {
+      return !hasTicketType()
+        || request.resource.data.ticketType != 'MOBILIZATION'
+        || request.resource.data.columnId != 'IN_PROGRESS'
+        || soDpCollected()
+        || (waiverShapeOk());
+    }
+
+    function mobilizationDpOkOnUpdate() {
+      return !hasTicketType()
+        || request.resource.data.ticketType != 'MOBILIZATION'
+        || request.resource.data.columnId != 'IN_PROGRESS'
+        || resource.data.columnId == 'IN_PROGRESS'
+        || soDpCollected()
+        || mobilizationWaiverOk();
+    }
+
+    function isoFieldOk(field) {
+      return !(field in request.resource.data)
+        || (
+          request.resource.data[field] is string
+          && request.resource.data[field].size() > 10
+          && request.resource.data[field].size() < 40
+        );
+    }
+
+    function acceptedAtOkOnCreate() {
+      return isoFieldOk('acceptedAt') && isoFieldOk('dispatchedAt');
+    }
+
+    function acceptedAtOkOnUpdate() {
+      return (
+        !('acceptedAt' in request.resource.data)
+        || (
+          request.resource.data.acceptedAt is string
+          && request.resource.data.acceptedAt.size() > 10
+          && request.resource.data.acceptedAt.size() < 40
+          && (
+            !('acceptedAt' in resource.data)
+            || request.resource.data.acceptedAt == resource.data.acceptedAt
+          )
+        )
+      ) && (
+        !('dispatchedAt' in request.resource.data)
+        || (
+          request.resource.data.dispatchedAt is string
+          && request.resource.data.dispatchedAt.size() > 10
+          && request.resource.data.dispatchedAt.size() < 40
+          && (
+            !('dispatchedAt' in resource.data)
+            || request.resource.data.dispatchedAt == resource.data.dispatchedAt
+          )
+        )
+      );
+    }
+
+    function slaPausedOkOnCreate() {
+      return !('slaPausedMs' in request.resource.data)
+        || (
+          request.resource.data.slaPausedMs is number
+          && request.resource.data.slaPausedMs >= 0
+        );
+    }
+
+    function slaPausedOkOnUpdate() {
+      return !('slaPausedMs' in request.resource.data)
+        || (
+          request.resource.data.slaPausedMs is number
+          && request.resource.data.slaPausedMs >= 0
+          && (
+            !('slaPausedMs' in resource.data)
+            || request.resource.data.slaPausedMs >= resource.data.slaPausedMs
+          )
+        );
+    }
+
+    function isTestOkOnCreate() {
+      return !('isTest' in request.resource.data) || request.resource.data.isTest is bool;
+    }
+
+    function isTestOkOnUpdate() {
+      return (
+        !('isTest' in request.resource.data)
+        && !('isTest' in resource.data)
+      ) || (
+        'isTest' in resource.data
+        && request.resource.data.isTest == resource.data.isTest
+      ) || (
+        !('isTest' in resource.data)
+        && request.resource.data.isTest == false
+      );
+    }
+
+    function archivedOkOnCreate() {
+      return !('archived' in request.resource.data) || request.resource.data.archived == false;
+    }
+
+    function archivedOkOnUpdate() {
+      return (
+        (!('archived' in request.resource.data) || request.resource.data.archived != true)
+        && (!('archived' in resource.data) || resource.data.archived != true)
+      ) || (
+        request.resource.data.archived == true
+        && 'isTest' in resource.data
+        && resource.data.isTest == true
+        && request.resource.data.isTest == true
+        && request.resource.data.archivedAt is string
+        && request.resource.data.archivedAt.size() > 10
+        && request.resource.data.archivedAt.size() < 40
+        && request.resource.data.archivedBy is string
+        && request.resource.data.archivedBy.size() > 3
+        && request.resource.data.archivedBy.size() < 200
+        && (
+          (
+            (!('archived' in resource.data) || resource.data.archived != true)
+            && isAdmin()
+            && request.resource.data.archivedBy == authEmail()
+          ) || (
+            'archived' in resource.data
+            && resource.data.archived == true
+            && request.resource.data.archivedBy == resource.data.archivedBy
+            && request.resource.data.archivedAt == resource.data.archivedAt
+          )
+        )
+      );
+    }
+
     function rev2Ok() {
       return poNumberOk()
         && amountOk()
         && retentionOk()
         && proofTypeOk()
         && clientApprovalOk()
-        && noteShapeOk();
+        && noteShapeOk()
+        && quoteNoOk()
+        && dpCollectedOk()
+        && dpRecoupedOk();
     }
 
     function legacyOkOnCreate() {
@@ -440,6 +717,9 @@ service cloud.firestore {
         && request.resource.data.priority in ['P1', 'P2', 'P3']
         && ticketTypeOkOnCreate()
         && rev2Ok()
+        && waiverFieldsOkOnCreate()
+        && isTestOkOnCreate()
+        && archivedOkOnCreate()
         && intakeGateOnCreate()
         && blockedOkOnCreate()
         && stage5OnCreate()
@@ -461,6 +741,9 @@ service cloud.firestore {
         )
         && ticketTypeOkOnUpdate()
         && rev2Ok()
+        && waiverFieldsOkOnUpdate()
+        && isTestOkOnUpdate()
+        && archivedOkOnUpdate()
         && intakeGateOnUpdate()
         && blockedOkOnUpdate()
         && stage5OnUpdate()
@@ -469,7 +752,7 @@ service cloud.firestore {
 
     function poContractOk(poId) {
       return canWrite()
-        && request.resource.data.keys().hasOnly(['poNumber', 'client', 'contractValue', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasOnly(['poNumber', 'client', 'contractValue', 'updatedAt', 'updatedBy', 'dpCollectedForSo', 'dpCollectedAt', 'dpCollectedTicketId'])
         && request.resource.data.poNumber is string
         && request.resource.data.poNumber.size() > 0
         && request.resource.data.poNumber.size() < 100
@@ -481,9 +764,30 @@ service cloud.firestore {
         && request.resource.data.poNumber.split('/') == poId.split('~')
         && request.resource.data.client is string
         && request.resource.data.client.size() < 200
-        && request.resource.data.contractValue is number
-        && request.resource.data.contractValue >= 0
-        && request.resource.data.contractValue <= 1000000000000
+        && (
+          !('contractValue' in request.resource.data)
+          || (
+            request.resource.data.contractValue is number
+            && request.resource.data.contractValue >= 0
+            && request.resource.data.contractValue <= 1000000000000
+          )
+        )
+        && (
+          !('dpCollectedForSo' in request.resource.data)
+          || (
+            request.resource.data.dpCollectedForSo is bool
+            && (
+              request.resource.data.dpCollectedForSo == false
+              || (
+                request.resource.data.dpCollectedAt is string
+                && request.resource.data.dpCollectedAt.size() > 8
+                && request.resource.data.dpCollectedTicketId is string
+                && request.resource.data.dpCollectedTicketId.size() > 0
+                && request.resource.data.dpCollectedTicketId.size() < 80
+              )
+            )
+          )
+        )
         && request.resource.data.updatedAt is string
         && request.resource.data.updatedAt.size() > 10
         && request.resource.data.updatedAt.size() < 40
