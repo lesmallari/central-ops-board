@@ -6,7 +6,8 @@ import {
   migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber,
   ESCALATE_AFTER_MS, historySummary, mergePatch,
   PROOF_TYPES, formatPeso, poDocId, normalizePoNumber, needsMdReview,
-  summarizePurchaseOrders, sampleTicketDrafts, SAMPLE_PO, typeIssues
+  summarizePurchaseOrders, sampleTicketDrafts, SAMPLE_PO, typeIssues,
+  slaStatus, businessElapsedMs, CREDIT_HOLD_LABEL
 } from "../sop.js";
 
 const sales = () => checklistFor("SALES").map((item) => ({ ...item, done: true }));
@@ -188,7 +189,8 @@ test("a new incomplete ticket can be saved in intake and nowhere else", () => {
     sourceEmail: "",
     ticketType: "SUPPLY",
     poNumber: "PO-1",
-    proofType: "COCA"
+    proofType: "COCA",
+    amount: 1000
   });
   assert.equal(validateDraft(null, draft).ok, true);
   assert.equal(validateDraft(null, { ...draft, columnId: "QUEUED" }).ok, false);
@@ -216,7 +218,7 @@ test("history names the stage change", () => {
 
 test("creating a ticket requires a type, and a PO except for step 0 and P1", () => {
   assert.ok(typeIssues({ title: "New" }, { creating: true }).includes("Ticket type"));
-  const step0 = validateDraft(null, ticket({ ticketType: "STEP0", poNumber: "", columnId: "INTAKE" }));
+  const step0 = validateDraft(null, ticket({ ticketType: "STEP0", poNumber: "", quoteNo: "Q-1", columnId: "INTAKE" }));
   assert.equal(step0.ok, true);
   const emergency = validateDraft(null, ticket({
     ticketType: "P1_EMERGENCY",
@@ -241,7 +243,16 @@ test("creating a ticket requires a type, and a PO except for step 0 and P1", () 
     columnId: "INTAKE"
   }));
   assert.equal(supply.ok, false);
-  assert.ok(supply.missing.includes("PO / Job No."));
+  assert.ok(supply.missing.includes("SO Number"));
+  const legacy = ticket({ ticketType: "STEP0", poNumber: "", columnId: "IN_PROGRESS" });
+  const edited = validateDraft(legacy, { ...legacy, title: "Edited legacy" });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.hint, "Quote No. missing");
+  const closed = validateDraft(legacy, { ...legacy, columnId: "DONE", completionNote: "Closed without a quote" });
+  assert.equal(closed.ok, true);
+  const created = validateDraft(null, ticket({ ticketType: "STEP0", poNumber: "", columnId: "INTAKE" }));
+  assert.equal(created.ok, false);
+  assert.ok(created.missing.includes("Quote No."));
 });
 
 test("progress billing and variation orders require a VAT-inclusive amount; other types reject one", () => {
@@ -266,10 +277,17 @@ test("progress billing and variation orders require a VAT-inclusive amount; othe
     ticketType: "REPAIR",
     poNumber: "PO-1",
     proofType: "SIGNED_SERVICE_REPORT",
-    amount: 50,
     columnId: "INTAKE"
   }));
   assert.equal(repair.ok, false);
+  assert.ok(repair.missing.includes("Amount (VAT-inclusive, ₱)"));
+  const step0Amount = validateDraft(null, ticket({
+    ticketType: "STEP0",
+    quoteNo: "Q-1",
+    amount: 50,
+    columnId: "INTAKE"
+  }));
+  assert.equal(step0Amount.ok, false);
   assert.equal(formatPeso(180000), "₱180,000");
   assert.match(formatPeso(180000.5), /180,000\.50/);
 });
@@ -291,6 +309,7 @@ test("mobilization closes with a note and billable types still need proof and RF
     ticketType: "SUPPLY",
     poNumber: "PO-1",
     proofType: "COCA",
+    amount: 1000,
     completionNote: "Delivered"
   });
   const blocked = canMove(supply, "DONE");
@@ -336,6 +355,7 @@ test("proof types are the single PROOF_TYPES list", () => {
     ticketType: "SUPPLY",
     poNumber: "PO-1",
     proofType: "INVOICE",
+    amount: 1000,
     columnId: "INTAKE"
   }));
   assert.equal(bad.ok, false);
@@ -343,6 +363,7 @@ test("proof types are the single PROOF_TYPES list", () => {
     ticketType: "PMS_VISIT",
     poNumber: "PO-1",
     proofType: PROOF_TYPES[0],
+    amount: 1000,
     columnId: "INTAKE"
   }));
   assert.equal(allowed.ok, true);
@@ -456,4 +477,128 @@ test("sample loader covers one PO with several types and each draft is valid", (
   assert.equal(poDocId("  PO  1 "), "PO 1");
   assert.equal(poDocId("A~B"), "");
   assert.equal(poDocId(""), "");
+  assert.ok(types.has("DOWNPAYMENT"));
+});
+
+test("pre-award checklists keep only the scope brief", () => {
+  const labels = checklistFor("SALES", "COSTING_BOQ").map((item) => item.label);
+  assert.deepEqual(labels, ["Scope Brief / BOQ"]);
+  const step0 = checklistFor("ADMIN", "STEP0").map((item) => item.label);
+  assert.deepEqual(step0, ["Scope Brief / BOQ"]);
+  const draft = ticket({
+    ticketType: "COSTING_BOQ",
+    quoteNo: "Q-22",
+    poNumber: "",
+    columnId: "INTAKE",
+    sourceEmail: "",
+    checklist: checklistFor("SALES", "COSTING_BOQ")
+  });
+  assert.equal(validateDraft(null, draft).ok, true);
+  const queued = validateDraft(null, { ...draft, columnId: "QUEUED", sourceEmail: "mail", checklist: checklistFor("SALES", "COSTING_BOQ").map((item) => ({ ...item, done: true })) });
+  assert.equal(queued.ok, true);
+  assert.equal(intakeMissing({ ...draft, sourceEmail: "mail", checklist: [] }).includes("Scope Brief / BOQ"), true);
+  assert.equal(intakeMissing({ ...draft, sourceEmail: "mail", checklist: [] }).includes("Signed Agreement"), false);
+});
+
+test("mobilization cannot enter stage 3 without collected downpayment or an MD waiver", () => {
+  const mob = ticket({ columnId: "QUEUED", ticketType: "MOBILIZATION", poNumber: "PO-9" });
+  const blocked = canMove(mob, "IN_PROGRESS");
+  assert.equal(blocked.ok, false);
+  assert.ok(blocked.missing.some((item) => /Downpayment collected/.test(item)));
+  const dp = {
+    id: "BIZ-DP",
+    ticketType: "DOWNPAYMENT",
+    poNumber: "PO-9",
+    dpCollected: true,
+    archived: false
+  };
+  assert.equal(canMove(mob, "IN_PROGRESS", { tickets: [dp] }).ok, true);
+  const held = ticket({
+    ...mob,
+    dpWaived: true,
+    dpWaiverReason: "Existing account",
+    dpWaivedBy: "les.mallari@gmail.com",
+    sourceDept: "FINANCE",
+    checklist: [{ label: CREDIT_HOLD_LABEL, done: true }]
+  });
+  const waiverBlocked = canMove(held, "IN_PROGRESS", { tickets: [] });
+  assert.equal(waiverBlocked.ok, false);
+  assert.ok(waiverBlocked.missing.some((item) => /credit hold/i.test(item)));
+  const waived = ticket({
+    ...mob,
+    dpWaived: true,
+    dpWaiverReason: "MD approved",
+    dpWaivedBy: "les.mallari@gmail.com"
+  });
+  assert.equal(canMove(waived, "IN_PROGRESS", { tickets: [] }).ok, true);
+  const archivedDp = { ...dp, archived: true };
+  assert.equal(canMove(mob, "IN_PROGRESS", { tickets: [archivedDp] }).ok, false);
+  assert.equal(canMove(mob, "DONE").ok, false);
+  assert.equal(canMove({ ...mob, columnId: "BLOCKED" }, "DONE").ok, false);
+  assert.equal(canMove({ ...mob, columnId: "IN_PROGRESS", completionNote: "Crew finished" }, "DONE").ok, true);
+  assert.equal(canMove({ ...mob, completionNote: "Crew finished" }, "DONE", { tickets: [dp] }).ok, true);
+});
+
+test("SLA clock pauses business days and marks legacy stage 2 as estimated", () => {
+  const monday = Date.parse("2026-12-14T02:00:00.000Z"); // Monday 10:00 Manila
+  const fridayNoon = Date.parse("2026-12-18T04:00:00.000Z"); // Friday 12:00 Manila
+  const nextMondayNoon = Date.parse("2026-12-21T04:00:00.000Z"); // Monday 12:00 Manila
+  const fridayToMonday = businessElapsedMs(fridayNoon, nextMondayNoon);
+  assert.equal(fridayToMonday, 24 * 60 * 60 * 1000);
+  const weekend = businessElapsedMs(Date.parse("2026-12-18T16:00:00.000Z"), Date.parse("2026-12-20T16:00:00.000Z"));
+  assert.equal(weekend, 0);
+
+  const p1Start = monday;
+  const due = slaStatus({
+    columnId: "QUEUED",
+    priority: "P1",
+    acceptedAt: new Date(p1Start).toISOString()
+  }, p1Start + 3 * 60 * 60 * 1000);
+  assert.equal(due.state, "due");
+  assert.match(due.label, /Due soon/);
+  const breached = slaStatus({
+    columnId: "QUEUED",
+    priority: "P1",
+    acceptedAt: new Date(p1Start).toISOString()
+  }, p1Start + 4 * 60 * 60 * 1000);
+  assert.equal(breached.state, "breached");
+
+  const p2 = slaStatus({
+    columnId: "QUEUED",
+    priority: "P2",
+    acceptedAt: new Date(p1Start).toISOString(),
+    slaPausedMs: 6 * 60 * 60 * 1000
+  }, p1Start + 20 * 60 * 60 * 1000);
+  assert.equal(p2.state, "ok");
+
+  const p3Due = slaStatus({
+    columnId: "QUEUED",
+    priority: "P3",
+    acceptedAt: new Date(monday).toISOString()
+  }, monday + (2.25 * 24 * 60 * 60 * 1000));
+  assert.equal(p3Due.state, "due");
+  assert.match(p3Due.label, /2 business days\+/);
+  const p3Late = slaStatus({
+    columnId: "QUEUED",
+    priority: "P3",
+    acceptedAt: new Date(monday).toISOString()
+  }, monday + (3 * 24 * 60 * 60 * 1000));
+  assert.equal(p3Late.state, "breached");
+
+  const paused = slaStatus({
+    columnId: "BLOCKED",
+    priority: "P1",
+    acceptedAt: new Date(monday).toISOString(),
+    blockedAt: new Date(monday + 2 * 60 * 60 * 1000).toISOString()
+  }, monday + 5 * 3600000);
+  assert.equal(paused.state, "paused");
+  assert.match(paused.label, /SLA paused · 50%/);
+  assert.equal(slaStatus({ columnId: "IN_PROGRESS", priority: "P1", acceptedAt: new Date(monday).toISOString(), dispatchedAt: new Date(monday).toISOString() }, monday + 5 * 3600000), null);
+  const estimated = slaStatus({
+    columnId: "QUEUED",
+    priority: "P2",
+    updatedAt: new Date(p1Start).toISOString()
+  }, p1Start + 20 * 60 * 60 * 1000);
+  assert.equal(estimated.estimated, true);
+  assert.match(estimated.label, /est\./);
 });

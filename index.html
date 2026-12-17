@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark h-full">
+<html lang="en" class="dark min-h-full lg:h-full">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body class="h-full bg-surface-950 text-slate-100 font-sans antialiased flex flex-col overflow-x-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
+<body class="min-h-full lg:h-full bg-surface-950 text-slate-100 font-sans antialiased flex flex-col overflow-x-hidden lg:overflow-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
 
   <header class="sticky top-0 z-30 bg-surface-900/85 backdrop-blur-xl border-b border-slate-800/90 shadow-lg">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-6">
@@ -174,7 +174,7 @@
     </div>
   </div>
 
-  <div id="app-shell" class="hidden flex-1 flex flex-col overflow-hidden">
+  <div id="app-shell" class="hidden flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
     <div id="standup-banner" class="hidden bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 border-b border-indigo-500/30 px-4 py-3 shadow-inner">
       <div class="max-w-[1600px] mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
         <div class="flex items-center gap-3 w-full md:w-auto">
@@ -201,8 +201,12 @@
       </div>
     </div>
 
-    <main class="flex-1 flex flex-col max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 gap-4 overflow-hidden">
-      <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+    <main class="flex flex-col max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 gap-4 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+      <div class="flex lg:hidden items-center gap-2">
+        <button id="btn-toggle-kpis" type="button" aria-expanded="false" class="min-h-11 px-3 rounded-xl bg-surface-900 border border-slate-800 text-xs font-semibold text-slate-200">Show stats</button>
+        <button id="btn-toggle-filters" type="button" aria-expanded="false" class="min-h-11 px-3 rounded-xl bg-surface-900 border border-slate-800 text-xs font-semibold text-slate-200">Show filters</button>
+      </div>
+      <section id="kpi-section" class="hidden lg:grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <button id="kpi-active" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
           <div>
             <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active Requests</p>
@@ -234,13 +238,13 @@
         </button>
       </section>
 
-      <section class="bg-surface-900/90 p-3 rounded-2xl border border-slate-800 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+      <section id="filter-section" class="bg-surface-900/90 p-3 rounded-2xl border border-slate-800 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
         <div class="relative flex-1 min-w-0">
           <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
           <input id="search-input" type="text" placeholder="Search tickets"
             class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl pl-9 pr-3 text-base text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition">
         </div>
-        <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div id="filter-controls" class="hidden lg:flex grid-cols-2 gap-2 sm:flex-wrap sm:items-center">
           <select id="filter-dept" aria-label="Filter by Department" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 focus:outline-none focus:border-brand-500 sm:w-auto">
             <option value="ALL">All Departments</option>
             <option value="SALES">Sales</option>
@@ -257,11 +261,14 @@
             <option value="P3">P3 Low</option>
           </select>
           <label class="col-span-2 sm:col-span-1 block min-w-0">
-            <input id="filter-po" list="filter-po-list" type="text" placeholder="Filter by PO" autocomplete="off" aria-label="Filter by PO" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-brand-500 sm:w-44">
+            <input id="filter-po" list="filter-po-list" type="text" placeholder="Filter by SO Number" autocomplete="off" aria-label="Filter by SO Number" class="w-full min-h-11 bg-surface-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-brand-500 sm:w-44">
             <datalist id="filter-po-list"></datalist>
           </label>
           <button id="btn-po-summary" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-sky-600/90 hover:bg-sky-500 text-white rounded-xl text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1.5 transition">
-            <i class="fa-solid fa-file-invoice-dollar"></i> PO Summary
+            <i class="fa-solid fa-file-invoice-dollar"></i> SO Summary
+          </button>
+          <button id="btn-filter-sla" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-amber-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition">
+            <i class="fa-solid fa-clock text-amber-300"></i> Due soon / Overdue
           </button>
           <button id="btn-filter-blockers" type="button" class="col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-red-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-triangle-exclamation text-red-400"></i> Blocked Only
@@ -272,7 +279,7 @@
 
       <div id="mobile-col-tabs" class="flex flex-wrap min-[1400px]:hidden items-center gap-1.5"></div>
 
-      <section id="kanban-view" class="flex-1 overflow-x-hidden overflow-y-auto pb-3">
+      <section id="kanban-view" class="lg:flex-1 lg:min-h-0 overflow-x-hidden lg:overflow-y-auto pb-8">
         <div id="board-container" class="flex flex-col min-[700px]:grid min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3 min-[1400px]:grid-cols-6 gap-3 w-full min-w-0"></div>
       </section>
 
@@ -323,14 +330,41 @@
               <select id="form-ticket-type" required class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-brand-500"></select>
             </div>
             <div>
-              <label for="form-po" class="block text-xs font-semibold text-slate-300 mb-1">PO / Job No. <span id="form-po-req">*</span></label>
-              <input id="form-po" type="text" maxlength="99" placeholder="e.g. PO-2026-0142" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+              <label for="form-po" class="block text-xs font-semibold text-slate-300 mb-1">SO Number <span id="form-po-req">*</span></label>
+              <input id="form-po" type="text" maxlength="99" placeholder="e.g. SO-2026-0142" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
               <p id="form-po-help" class="text-[10px] text-slate-500 mt-1"></p>
             </div>
             <div id="form-amount-wrap">
               <label for="form-amount" class="block text-xs font-semibold text-slate-300 mb-1">Amount (VAT-inclusive, ₱) *</label>
               <input id="form-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
             </div>
+          </div>
+          <div id="form-quote-wrap" class="hidden">
+            <label for="form-quote" class="block text-xs font-semibold text-slate-300 mb-1">Quote No. <span id="form-quote-req">*</span></label>
+            <input id="form-quote" type="text" maxlength="79" placeholder="e.g. Q-2026-091" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500">
+          </div>
+          <label id="form-test-wrap" class="flex items-center gap-3 min-h-11 text-sm text-slate-200">
+            <input id="form-is-test" type="checkbox" class="w-5 h-5 accent-slate-400"> Test / dry-run ticket
+          </label>
+          <div id="form-dp-wrap" class="hidden bg-sky-950/30 p-3.5 rounded-xl border border-sky-500/30 space-y-2">
+            <label class="flex items-center gap-3 min-h-11 text-sm text-sky-100">
+              <input id="form-dp-collected" type="checkbox" class="w-5 h-5 accent-sky-400"> Downpayment collected (Jolly confirmed)
+            </label>
+            <label class="block text-[11px] text-sky-100">Date collected
+              <input id="form-dp-collected-at" type="date" class="mt-1 w-full min-h-11 bg-surface-950 border border-sky-500/30 rounded-xl px-3 text-base text-sky-50">
+            </label>
+          </div>
+          <div id="form-recoup-wrap" class="hidden">
+            <label for="form-dp-recouped" class="block text-xs font-semibold text-slate-300 mb-1">DP recouped (VAT-inclusive, ₱)</label>
+            <input id="form-dp-recouped" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Optional" class="w-full bg-surface-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white">
+          </div>
+          <div id="form-waiver-wrap" class="hidden bg-amber-950/20 p-3.5 rounded-xl border border-amber-500/30 space-y-2">
+            <p class="text-xs font-bold text-amber-100">MD downpayment waiver</p>
+            <p class="text-[11px] text-amber-100/80">Only the Managing Director can set this. It is refused while Credit Hold Flag (overdue clients) is ticked on this sales order.</p>
+            <label class="flex items-center gap-3 min-h-11 text-sm text-amber-100">
+              <input id="form-dp-waived" type="checkbox" class="w-5 h-5 accent-amber-400"> Waive downpayment for this mobilization
+            </label>
+            <input id="form-dp-waiver-reason" type="text" maxlength="499" placeholder="Reason (required)" class="w-full bg-surface-950 border border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-50">
           </div>
           <div id="form-proof-wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -516,6 +550,8 @@
             <button id="btn-copy-rules" type="button" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold">Copy security rules</button>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button id="btn-show-archived" type="button" class="needs-admin force-hidden px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-medium">Show archived</button>
+            <button id="btn-clear-dry-run" type="button" class="needs-admin force-hidden px-3 py-2 bg-amber-900/40 hover:bg-amber-800/50 text-amber-100 border border-amber-500/40 rounded-xl text-xs font-semibold">Clear dry-run</button>
             <button id="btn-seed-demo" type="button" class="needs-admin force-hidden px-3 py-2 bg-surface-800 hover:bg-surface-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-medium transition inline-flex items-center gap-1.5">
               <i class="fa-solid fa-wand-magic-sparkles text-brand-400"></i> Load sample tickets
             </button>
@@ -593,7 +629,7 @@
               <p><strong class="text-amber-300">Stage 3 — In Progress.</strong> Work is underway.</p>
               <p><strong class="text-red-300">Stage 4 — Blocked.</strong> Name the blocking party, the reason, and a target unblock date. Blocked time stays visible. After 48 hours the ticket is flagged as escalated to the Managing Director.</p>
               <p><strong class="text-emerald-300">Stage 5 — Completed &amp; Billed.</strong> Billable tickets (supply, progress billing, PMS, repair, P1 emergency, and older tickets with no type) need Stage 5 proof and an RFB, each with a date. Proof can be signed COCA, a signed delivery receipt, or a signed service report. Pre-award, mobilization, and variation orders are not billed on their own: they close with a completion note. A variation order is invoiced later on a progress-billing ticket.</p>
-              <p><strong class="text-sky-300">Several tickets, one PO.</strong> Each ticket carries a PO / Job No. The PO is Complete only when every billable ticket on it is in Stage 5. Contract value is stored once per PO and is VAT-inclusive, as are ticket amounts.</p>
+              <p><strong class="text-sky-300">Several tickets, one SO Number.</strong> Each ticket carries an SO Number. The sales order is Complete only when every billable ticket on it is in Stage 5. Contract value is stored once per SO Number and is VAT-inclusive, as are ticket amounts.</p>
             </div>
             <div class="bg-red-950/30 p-3.5 rounded-xl border border-red-500/30">
               <h4 class="font-bold text-red-200 mb-1">Escalation</h4>
@@ -641,8 +677,8 @@
       <div class="bg-surface-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl shadow-2xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
         <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
           <div>
-            <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-file-invoice-dollar text-sky-400"></i> PO Summary</h3>
-            <p class="text-[11px] text-slate-400 mt-1">Billed to date is Stage 5 progress billing only. Approved variation orders are separate, so they are not counted twice.</p>
+            <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-file-invoice-dollar text-sky-400"></i> SO Summary</h3>
+            <p class="text-[11px] text-slate-400 mt-1">Billed to date adds Stage 5 downpayments, progress bills, supply, PMS, repair, and P1 amounts, then subtracts DP recouped on Stage 5 progress bills. Approved variation orders stay separate.</p>
           </div>
           <button type="button" data-close-modal="po-summary-modal" class="min-h-11 min-w-11 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
