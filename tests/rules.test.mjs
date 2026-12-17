@@ -947,3 +947,152 @@ test("coordinator can close every non-billable type, and mobilization cannot ski
     dpWaivedAt: "2026-12-17T03:00:00.000Z"
   })));
 });
+
+test("admin waiver with poDocId, and coordinators cannot retarget or retype a mobilization", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const who = {
+    createdByEmail: "sc1@mcps.test",
+    createdByName: "SC1",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1"
+  };
+  const les = touch("les.mallari@gmail.com", "Managing Director", "2026-12-17T05:00:00.000Z");
+  const stamp = touch("sc1@mcps.test", "SC1", "2026-12-17T06:00:00.000Z");
+  const waiver = {
+    dpWaived: true,
+    dpWaiverReason: "Managing Director approved",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-17T05:00:00.000Z"
+  };
+
+  await assertSucceeds(setDoc(doc(admin, `${POS}/SO-WAV`), poRecord("SO-WAV", {
+    client: "Site",
+    contractValue: 1000
+  })));
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-WAV-STAY`), ticket({
+    id: "BIZ-WAV-STAY",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-WAV",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-WAV-STAY`), {
+    ...waiver,
+    ...les
+  }));
+  await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/BIZ-WAV-STAY`), {
+    columnId: "IN_PROGRESS",
+    ...stamp
+  }));
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-WAV-MOVE`), ticket({
+    id: "BIZ-WAV-MOVE",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-WAV",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-WAV-MOVE`), {
+    columnId: "DONE",
+    completionNote: "Waived and closed",
+    ...waiver,
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-17T05:10:00.000Z")
+  }));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-WAV-NEW`), ticket({
+    id: "BIZ-WAV-NEW",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-WAV",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...waiver
+  })));
+
+  await assertSucceeds(setDoc(doc(admin, `${POS}/SO-HOLD`), poRecord("SO-HOLD", {
+    creditHoldForSo: true
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WAV-POSHOLD`), ticket({
+    id: "BIZ-WAV-POSHOLD",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-HOLD",
+    poDocId: "SO-HOLD",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...waiver
+  })));
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-RETYPE`), ticket({
+    id: "BIZ-RETYPE",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-WAV",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-RETYPE`), {
+    ticketType: "STEP0",
+    columnId: "IN_PROGRESS",
+    quoteNo: "Q-9",
+    poNumber: "",
+    ...stamp
+  }));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-DP-OTHER`), ticket({
+    id: "BIZ-DP-OTHER",
+    ticketType: "DOWNPAYMENT",
+    poNumber: "SO-OTHER-DP",
+    proofType: "SIGNED_SO_PO",
+    amount: 1000,
+    dpCollected: true,
+    dpCollectedAt: "2026-12-17"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${POS}/SO-OTHER-DP`), poRecord("SO-OTHER-DP", {
+    dpCollectedForSo: true,
+    dpCollectedAt: "2026-12-17T05:00:00.000Z",
+    dpCollectedTicketId: "BIZ-DP-OTHER"
+  })));
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-MISMATCH`), ticket({
+    id: "BIZ-MISMATCH",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-OTHER-DP",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-RETARGET`), ticket({
+    id: "BIZ-RETARGET",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-WAV",
+    poDocId: "SO-WAV",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-RETARGET`), {
+    columnId: "IN_PROGRESS",
+    poNumber: "SO-OTHER-DP",
+    poDocId: "SO-OTHER-DP",
+    ...stamp
+  }));
+});

@@ -776,22 +776,52 @@ service cloud.firestore {
         }]);
     }
 
+    // poDocId is the SO document id: poNumber with / written as ~.
+    function poKeyOk() {
+      return !('poDocId' in request.resource.data)
+        || (
+          request.resource.data.poDocId is string
+          && request.resource.data.poDocId.size() > 0
+          && request.resource.data.poDocId.size() < 160
+          && request.resource.data.poNumber is string
+          && request.resource.data.poNumber.size() > 0
+          && request.resource.data.poNumber.size() < 100
+          && !request.resource.data.poNumber.matches('.*~.*')
+          && request.resource.data.poNumber.split('/') == request.resource.data.poDocId.split('~')
+        );
+    }
+
     function soPath() {
       return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/pos/$(request.resource.data.poDocId);
     }
 
-    function soDocReady() {
+    function posCollected() {
+      let pos = get(soPath()).data;
+      return pos.dpCollectedForSo == true
+        && (!('creditHoldForSo' in pos) || pos.creditHoldForSo != true);
+    }
+
+    function posCreditOk() {
+      let pos = get(soPath()).data;
+      return !('creditHoldForSo' in pos) || pos.creditHoldForSo != true;
+    }
+
+    // One exists, then one get. Missing SO document is not a credit hold.
+    function posNotOnHold() {
+      return !('poDocId' in request.resource.data)
+        || request.resource.data.poDocId == ''
+        || !exists(soPath())
+        || posCreditOk();
+    }
+
+    function soCollectedClean() {
       return 'poDocId' in request.resource.data
         && request.resource.data.poDocId is string
         && request.resource.data.poDocId.size() > 0
         && request.resource.data.poDocId.size() < 160
-        && exists(soPath());
-    }
-
-    function soCollectedClean() {
-      return soDocReady()
-        && get(soPath()).data.dpCollectedForSo == true
-        && (!('creditHoldForSo' in get(soPath()).data) || get(soPath()).data.creditHoldForSo != true)
+        && poKeyOk()
+        && exists(soPath())
+        && posCollected()
         && !holdOnThisTicket();
     }
 
@@ -799,6 +829,37 @@ service cloud.firestore {
       return signedIn()
         && exists(allowPath(authEmail()))
         && get(allowPath(authEmail())).data.role == 'admin';
+    }
+
+    function waiverShape() {
+      return request.resource.data.dpWaiverReason is string
+        && request.resource.data.dpWaiverReason.size() > 0
+        && request.resource.data.dpWaiverReason.size() < 500
+        && request.resource.data.dpWaivedBy == authEmail()
+        && request.resource.data.dpWaivedAt is string
+        && request.resource.data.dpWaivedAt.size() > 10;
+    }
+
+    function passedStage2() {
+      return 'columnId' in resource.data
+        && resource.data.columnId in ['IN_PROGRESS', 'BLOCKED', 'DONE'];
+    }
+
+    function poSame() {
+      return (
+          !('poNumber' in resource.data)
+          || (
+            'poNumber' in request.resource.data
+            && request.resource.data.poNumber == resource.data.poNumber
+          )
+        )
+        && (
+          !('poDocId' in resource.data)
+          || (
+            'poDocId' in request.resource.data
+            && request.resource.data.poDocId == resource.data.poDocId
+          )
+        );
     }
 
     function step0Ok() {
@@ -1164,8 +1225,14 @@ service cloud.firestore {
           !('ticketType' in resource.data)
           || !('ticketType' in request.resource.data)
           || resource.data.ticketType == request.resource.data.ticketType
-          || (resource.data.columnId != 'DONE' && request.resource.data.columnId != 'DONE')
+          || isAdmin()
         )
+        && (
+          !(pastQueue() || passedStage2())
+          || poSame()
+          || isAdmin()
+        )
+        && poKeyOk()
         && archiveOk()
         && intakeGateOnUpdate()
         && (
@@ -1181,6 +1248,15 @@ service cloud.firestore {
       allow read: if signedIn()
         && exists(allowPath(authEmail()))
         && get(allowPath(authEmail())).data.role in ['admin', 'coordinator', 'viewer'];
+      allow create: if request.resource.data.ticketType == 'MOBILIZATION'
+        && 'dpWaived' in request.resource.data
+        && request.resource.data.dpWaived == true
+        && pastQueue()
+        && isAdmin()
+        && waiverShape()
+        && poKeyOk()
+        && !holdOnThisTicket()
+        && posNotOnHold();
       allow create: if commonCreate(ticketId) && (
         ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0Ok())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok())
@@ -1191,10 +1267,11 @@ service cloud.firestore {
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
       );
       allow create: if request.resource.data.ticketType == 'MOBILIZATION'
         && pastQueue()
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
         && request.resource.data.createdByEmail == authEmail()
         && request.resource.data.updatedByEmail == authEmail()
         && poSet()
@@ -1203,29 +1280,43 @@ service cloud.firestore {
         && exists(allowPath(authEmail()))
         && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
         && soCollectedClean();
-      allow create: if request.resource.data.ticketType == 'MOBILIZATION'
-        && pastQueue()
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
         && 'dpWaived' in request.resource.data
         && request.resource.data.dpWaived == true
-        && request.resource.data.createdByEmail == authEmail()
-        && request.resource.data.updatedByEmail == authEmail()
-        && request.resource.data.dpWaiverReason is string
-        && request.resource.data.dpWaiverReason.size() > 0
-        && request.resource.data.dpWaiverReason.size() < 500
-        && request.resource.data.dpWaivedBy == authEmail()
-        && request.resource.data.dpWaivedAt is string
-        && request.resource.data.dpWaivedAt.size() > 10
-        && poSet()
-        && !('amount' in request.resource.data)
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role == 'admin'
+        && !pastQueue()
+        && isAdmin()
+        && waiverShape()
+        && poKeyOk()
         && !holdOnThisTicket()
-        && (
-          !('poDocId' in request.resource.data)
-          || !exists(soPath())
-          || !('creditHoldForSo' in get(soPath()).data)
-          || get(soPath()).data.creditHoldForSo != true
-        );
+        && posNotOnHold();
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
+        && 'dpWaived' in request.resource.data
+        && request.resource.data.dpWaived == true
+        && 'dpWaived' in resource.data
+        && resource.data.dpWaived == true
+        && pastQueue()
+        && request.resource.data.dpWaiverReason == resource.data.dpWaiverReason
+        && request.resource.data.dpWaivedBy == resource.data.dpWaivedBy
+        && request.resource.data.updatedByEmail == authEmail()
+        && poSame()
+        && !holdOnThisTicket()
+        && posNotOnHold();
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
+        && 'dpWaived' in request.resource.data
+        && request.resource.data.dpWaived == true
+        && pastQueue()
+        && isAdmin()
+        && waiverShape()
+        && closeWithNote()
+        && poSame()
+        && !holdOnThisTicket()
+        && posNotOnHold();
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+        && pastQueue()
+        && resource.data.columnId != 'IN_PROGRESS'
+        && poSame()
+        && soCollectedClean();
       allow update: if commonUpdate(ticketId) && (
         (
           !('ticketType' in request.resource.data)
@@ -1241,49 +1332,16 @@ service cloud.firestore {
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && resource.data.columnId == 'IN_PROGRESS' && mobShape())
       );
-      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
-        && pastQueue()
-        && resource.data.columnId != 'IN_PROGRESS'
-        && request.resource.data.updatedByEmail == authEmail()
-        && closeWithNote()
-        && poSet()
-        && !('amount' in request.resource.data)
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
-        && soCollectedClean();
-      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
-        && pastQueue()
-        && resource.data.columnId != 'IN_PROGRESS'
-        && 'dpWaived' in request.resource.data
-        && request.resource.data.dpWaived == true
-        && request.resource.data.updatedByEmail == authEmail()
-        && request.resource.data.dpWaiverReason is string
-        && request.resource.data.dpWaiverReason.size() > 0
-        && request.resource.data.dpWaiverReason.size() < 500
-        && request.resource.data.dpWaivedBy == authEmail()
-        && request.resource.data.dpWaivedAt is string
-        && request.resource.data.dpWaivedAt.size() > 10
-        && closeWithNote()
-        && poSet()
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role == 'admin'
-        && !holdOnThisTicket()
-        && (
-          !('poDocId' in request.resource.data)
-          || !exists(soPath())
-          || !('creditHoldForSo' in get(soPath()).data)
-          || get(soPath()).data.creditHoldForSo != true
-        );
       allow delete: if isAdmin();
     }
 
     match /artifacts/mcps-bizops-hub/public/data/pos/{poId} {
-      allow read: if signedIn()
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator', 'viewer'];
+      // exists() only. A get() here is re-run for every mobilization pos read and
+      // blows the expression limit. Every allowlist role may read an SO.
+      allow read: if signedIn() && exists(allowPath(authEmail()));
       allow create: if poContractOk(poId) && dpFlagOnCreate();
       allow update: if poContractOk(poId)
         && dpFlagOnUpdate()
