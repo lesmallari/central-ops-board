@@ -4,7 +4,9 @@ import { configStatus, firebaseConfig } from "../firebase-config.js";
 import {
   checklistFor, mergeChecklist, intakeMissing, canMove, validateDraft,
   migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber,
-  ESCALATE_AFTER_MS, historySummary, mergePatch
+  ESCALATE_AFTER_MS, historySummary, mergePatch,
+  PROOF_TYPES, formatPeso, poDocId, normalizePoNumber, needsMdReview,
+  summarizePurchaseOrders, sampleTicketDrafts, SAMPLE_PO, typeIssues
 } from "../sop.js";
 
 const sales = () => checklistFor("SALES").map((item) => ({ ...item, done: true }));
@@ -180,10 +182,18 @@ test("new BIZ numbers stay above existing ones and above 1000", () => {
 });
 
 test("a new incomplete ticket can be saved in intake and nowhere else", () => {
-  const draft = ticket({ columnId: "INTAKE", checklist: checklistFor("SALES"), sourceEmail: "" });
+  const draft = ticket({
+    columnId: "INTAKE",
+    checklist: checklistFor("SALES"),
+    sourceEmail: "",
+    ticketType: "SUPPLY",
+    poNumber: "PO-1",
+    proofType: "COCA"
+  });
   assert.equal(validateDraft(null, draft).ok, true);
   assert.equal(validateDraft(null, { ...draft, columnId: "QUEUED" }).ok, false);
   assert.equal(validateDraft(null, { ...draft, title: "  " }).ok, false);
+  assert.equal(validateDraft(null, { ...draft, ticketType: "" }).ok, false);
 });
 
 test("two editors do not wipe each other's fields", () => {
@@ -202,4 +212,248 @@ test("history names the stage change", () => {
   const after = ticket({ columnId: "QUEUED" });
   assert.match(historySummary(before, after), /Stage 1 — Intake → Stage 2 — Accepted & Queued/);
   assert.equal(historySummary(null, after), "Created the ticket");
+});
+
+test("creating a ticket requires a type, and a PO except for step 0 and P1", () => {
+  assert.ok(typeIssues({ title: "New" }, { creating: true }).includes("Ticket type"));
+  const step0 = validateDraft(null, ticket({ ticketType: "STEP0", poNumber: "", columnId: "INTAKE" }));
+  assert.equal(step0.ok, true);
+  const emergency = validateDraft(null, ticket({
+    ticketType: "P1_EMERGENCY",
+    poNumber: "",
+    proofType: "COCA",
+    priority: "P1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(emergency.ok, true);
+  const pending = validateDraft(null, ticket({
+    ticketType: "P1_EMERGENCY",
+    poNumber: "P1-PENDING",
+    proofType: "COCA",
+    priority: "P1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(pending.ok, true);
+  const supply = validateDraft(null, ticket({
+    ticketType: "SUPPLY",
+    poNumber: "  ",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(supply.ok, false);
+  assert.ok(supply.missing.includes("PO / Job No."));
+});
+
+test("progress billing and variation orders require a VAT-inclusive amount; other types reject one", () => {
+  const missing = validateDraft(null, ticket({
+    ticketType: "PROGRESS_BILLING",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(missing.ok, false);
+  assert.ok(missing.missing.includes("Amount (VAT-inclusive, ₱)"));
+  const priced = validateDraft(null, ticket({
+    ticketType: "PROGRESS_BILLING",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    amount: 180000,
+    retention: false,
+    columnId: "INTAKE"
+  }));
+  assert.equal(priced.ok, true);
+  const repair = validateDraft(null, ticket({
+    ticketType: "REPAIR",
+    poNumber: "PO-1",
+    proofType: "SIGNED_SERVICE_REPORT",
+    amount: 50,
+    columnId: "INTAKE"
+  }));
+  assert.equal(repair.ok, false);
+  assert.equal(formatPeso(180000), "₱180,000");
+  assert.match(formatPeso(180000.5), /180,000\.50/);
+});
+
+test("mobilization closes with a note and billable types still need proof and RFB", () => {
+  const mobilization = ticket({
+    columnId: "IN_PROGRESS",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-1"
+  });
+  const refused = canMove(mobilization, "DONE");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.missing.includes("Completion note"));
+  assert.equal(refused.missing.includes("Signed COCA received"), false);
+  assert.equal(canMove({ ...mobilization, completionNote: "Installed and handed over" }, "DONE").ok, true);
+
+  const supply = ticket({
+    columnId: "IN_PROGRESS",
+    ticketType: "SUPPLY",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    completionNote: "Delivered"
+  });
+  const blocked = canMove(supply, "DONE");
+  assert.equal(blocked.ok, false);
+  assert.ok(blocked.missing.some((item) => item.includes("Stage 5 proof")));
+  assert.ok(blocked.missing.includes("RFB submitted to Finance"));
+  const billed = canMove({
+    ...supply,
+    cocaReceived: true,
+    cocaReceivedAt: "2026-12-14",
+    rfbSubmitted: true,
+    rfbSubmittedAt: "2026-12-14"
+  }, "DONE");
+  assert.equal(billed.ok, true);
+});
+
+test("a variation order needs a client reference unless it is P1, and 100000 flags MD review", () => {
+  const vo = ticket({
+    ticketType: "VARIATION_ORDER",
+    poNumber: "PO-1",
+    amount: 150000,
+    priority: "P2",
+    columnId: "INTAKE"
+  });
+  assert.equal(validateDraft(null, vo).ok, false);
+  assert.equal(validateDraft(null, { ...vo, clientApprovalRef: "Email 12 Dec" }).ok, true);
+  assert.equal(needsMdReview({ ...vo, clientApprovalRef: "Email 12 Dec" }), true);
+  assert.equal(needsMdReview({ ...vo, amount: 99999.99, clientApprovalRef: "Email 12 Dec" }), false);
+  const p1 = validateDraft(null, ticket({
+    ticketType: "VARIATION_ORDER",
+    poNumber: "PO-1",
+    amount: 5000,
+    priority: "P1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(p1.ok, true);
+});
+
+test("proof types are the single PROOF_TYPES list", () => {
+  assert.ok(PROOF_TYPES.includes("COCA"));
+  assert.equal(PROOF_TYPES.includes("INVOICE"), false);
+  const bad = validateDraft(null, ticket({
+    ticketType: "SUPPLY",
+    poNumber: "PO-1",
+    proofType: "INVOICE",
+    columnId: "INTAKE"
+  }));
+  assert.equal(bad.ok, false);
+  const allowed = validateDraft(null, ticket({
+    ticketType: "PMS_VISIT",
+    poNumber: "PO-1",
+    proofType: PROOF_TYPES[0],
+    columnId: "INTAKE"
+  }));
+  assert.equal(allowed.ok, true);
+});
+
+test("legacy tickets still edit and still use the COCA and RFB gate", () => {
+  const before = ticket({ columnId: "IN_PROGRESS" });
+  assert.equal(validateDraft(before, { ...before, title: "Renamed" }).ok, true);
+  const closing = validateDraft(before, { ...before, columnId: "DONE" });
+  assert.equal(closing.ok, false);
+  assert.ok(closing.missing.includes("Signed COCA received"));
+  const saved = validateDraft(before, {
+    ...before,
+    columnId: "DONE",
+    cocaReceived: true,
+    cocaReceivedAt: "2026-12-14",
+    rfbSubmitted: true,
+    rfbSubmittedAt: "2026-12-14"
+  });
+  assert.equal(saved.ok, true);
+});
+
+test("PO summary bills only stage 5 progress billing and keeps variation orders separate", () => {
+  const rows = [
+    { id: "1", ticketType: "PROGRESS_BILLING", poNumber: "PO-1", columnId: "DONE", amount: 100, retention: false, client: "Tower", proofType: "COCA" },
+    { id: "2", ticketType: "PROGRESS_BILLING", poNumber: "PO-1", columnId: "DONE", amount: 40, retention: true, client: "Tower", proofType: "COCA" },
+    { id: "3", ticketType: "PROGRESS_BILLING", poNumber: "PO-1", columnId: "IN_PROGRESS", amount: 999, retention: true, client: "Tower", proofType: "COCA" },
+    { id: "4", ticketType: "VARIATION_ORDER", poNumber: "PO-1", columnId: "QUEUED", amount: 25, clientApprovalRef: "ok", client: "Tower" },
+    { id: "5", ticketType: "VARIATION_ORDER", poNumber: "PO-1", columnId: "QUEUED", amount: 10, priority: "P1", client: "Tower" },
+    { id: "6", ticketType: "SUPPLY", poNumber: "PO-1", columnId: "IN_PROGRESS", proofType: "COCA", client: "Tower" },
+    { id: "7", ticketType: "MOBILIZATION", poNumber: "PO-1", columnId: "DONE", completionNote: "done", client: "Tower" }
+  ];
+  const [row] = summarizePurchaseOrders(rows, [{ poNumber: "PO-1", client: "Tower contract", contractValue: 500, updatedBy: "sc1@mcps.test" }]);
+  assert.equal(row.billed, 140);
+  assert.equal(row.retentionBilled, 40);
+  assert.equal(row.approvedVo, 25);
+  assert.equal(row.pendingVo, 10);
+  assert.equal(row.unbilled, 385);
+  assert.equal(row.over, false);
+  assert.equal(row.status, "Open");
+  assert.equal(row.client, "Tower contract");
+  assert.equal(row.contractValue, 500);
+
+  const doneSupply = rows.map((item) => (item.id === "3" || item.id === "6") ? { ...item, columnId: "DONE" } : item);
+  const [complete] = summarizePurchaseOrders(doneSupply, [{ poNumber: "PO-1", contractValue: 500 }]);
+  assert.equal(complete.status, "Complete");
+
+  const [over] = summarizePurchaseOrders(
+    [{ id: "b", ticketType: "PROGRESS_BILLING", poNumber: "PO-2", columnId: "DONE", amount: 600, client: "A" }],
+    [{ poNumber: "PO-2", contractValue: 500, client: "A" }, { poNumber: "PO-2", contractValue: 500 }]
+  );
+  const withVo = summarizePurchaseOrders(
+    [
+      { id: "b", ticketType: "PROGRESS_BILLING", poNumber: "PO-2", columnId: "DONE", amount: 600 },
+      { id: "v", ticketType: "VARIATION_ORDER", poNumber: "PO-2", columnId: "QUEUED", amount: 50, clientApprovalRef: "yes" }
+    ],
+    [{ poNumber: "PO-2", contractValue: 500 }]
+  )[0];
+  assert.equal(over.over, true);
+  assert.equal(over.unbilled, -100);
+  assert.equal(withVo.over, true);
+  assert.equal(withVo.billed, 600);
+  assert.equal(withVo.approvedVo, 50);
+});
+
+test("a PO is complete only when every billable ticket is in stage 5", () => {
+  const [openLegacy] = summarizePurchaseOrders([
+    { id: "L", poNumber: "PO-3", columnId: "IN_PROGRESS", title: "Old", client: "A" },
+    { id: "M", ticketType: "MOBILIZATION", poNumber: "PO-3", columnId: "DONE", completionNote: "done" }
+  ], []);
+  assert.equal(openLegacy.status, "Open");
+  const [doneLegacy] = summarizePurchaseOrders([
+    { id: "L", poNumber: "PO-3", columnId: "DONE", title: "Old" }
+  ], []);
+  assert.equal(doneLegacy.status, "Complete");
+  const [noBillable] = summarizePurchaseOrders([
+    { id: "M", ticketType: "STEP0", poNumber: "", columnId: "DONE", completionNote: "checked" }
+  ], []);
+  assert.equal(noBillable.missing, true);
+  assert.equal(noBillable.status, "Open");
+  const [heldOpen] = summarizePurchaseOrders([
+    { id: "1", ticketType: "PROGRESS_BILLING", poNumber: "PO-9", columnId: "DONE", amount: 10 },
+    { id: "2", ticketType: "MOBILIZATION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "QUEUED", proofType: "COCA" }
+  ], []);
+  assert.equal(heldOpen.status, "Open");
+  const [clear] = summarizePurchaseOrders([
+    { id: "1", ticketType: "PROGRESS_BILLING", poNumber: "PO-9", columnId: "DONE", amount: 10 },
+    { id: "2", ticketType: "MOBILIZATION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "DONE", proofType: "COCA" }
+  ], [{ poNumber: "PO-9", contractValue: 100 }]);
+  assert.equal(clear.status, "Complete");
+  assert.equal(clear.unbilled, 90);
+});
+
+test("sample loader covers one PO with several types and each draft is valid", () => {
+  const drafts = sampleTicketDrafts(new Date("2026-12-14T12:00:00.000Z"));
+  for (const draft of drafts) {
+    const gate = validateDraft(null, draft);
+    assert.equal(gate.ok, true, `${draft.title}: ${(gate.missing || []).join("; ")}`);
+  }
+  const onPo = drafts.filter((draft) => normalizePoNumber(draft.poNumber) === SAMPLE_PO);
+  const types = new Set(onPo.map((draft) => draft.ticketType));
+  for (const id of ["SUPPLY", "MOBILIZATION", "PROGRESS_BILLING", "VARIATION_ORDER", "REPAIR", "PMS_VISIT"]) {
+    assert.ok(types.has(id), id);
+  }
+  assert.equal(drafts.some((draft) => draft.ticketType === "STEP0" && !normalizePoNumber(draft.poNumber)), true);
+  assert.equal(drafts.some((draft) => draft.poNumber === "P1-PENDING"), true);
+  assert.equal(poDocId("PO/2026/1"), "PO~2026~1");
+  assert.equal(poDocId(SAMPLE_PO), SAMPLE_PO);
+  assert.equal(poDocId("  PO  1 "), "PO 1");
+  assert.equal(poDocId("A~B"), "");
+  assert.equal(poDocId(""), "");
 });

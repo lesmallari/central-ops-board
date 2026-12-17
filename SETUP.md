@@ -203,3 +203,23 @@ Sample tickets, if you load them, are new `BIZ-` numbers. They do not overwrite 
 | viewer | Optional | Look at the board only |
 
 Every save stores who created the ticket, who last updated it, and a short history of stage and field changes.
+
+## Rev. 2 — Multiple tickets per PO
+
+One job is rarely one ticket. A purchase order can have a supply delivery, a mobilization, a variation, a repair, and more than one progress bill. Rev. 2 keeps those as separate tickets that share a PO / Job No., and it does not loosen the rule that billable work is not finished until it is billed.
+
+**Ticket type (required on new tickets).** Step 0 is the pre-award capacity check. Supply, progress billing, PMS, repair, and P1 emergency are billable. Installation/mobilization and variation orders are not billed on that ticket.
+
+**PO / Job No.** Required for every type except Step 0 and P1 emergency, which may not have a number yet. P1 can stay blank or use `P1-PENDING` until the PO arrives. Older tickets with no number still open; the card shows `PO: missing` until someone fills it in.
+
+**Amount (VAT-inclusive, ₱).** Only progress billing and variation orders carry an amount, and for those two it is required. Other types do not store one. The figure is VAT-inclusive so the PO summary can add it without a second tax guess.
+
+**Stage 5.** Billable tickets, including older tickets that have no type, still need Stage 5 proof and an RFB, each with a date. Proof is signed COCA, a signed delivery receipt, or a signed service report. The allowed list is one constant (`PROOF_TYPES` in `sop.js`) so it can be narrowed to COCA later. Step 0, mobilization, and variation orders close with a completion note instead. A variation order is invoiced later on a progress-billing ticket, so its amount is not treated as billed.
+
+**Variation orders.** A client approval reference is required unless the priority is P1, in which case the card warns that VO approval is due within 48 hours. An amount of ₱100,000 or more shows an MD review badge. That badge does not block the save. The Managing Director still sees it.
+
+**PO summary.** Staff, including viewers, can open PO Summary. Billed to date is the sum of Stage 5 progress-billing tickets only. Approved variation orders are shown on their own and are not added into billed, so the same money is not counted twice. A retention checkbox on a progress-billing ticket stays inside that billed total and is also listed separately. The PO is **Complete** only when it has at least one billable ticket and every billable ticket is in Stage 5. Mobilization, Step 0, and variation orders do not hold the PO open, and they also cannot mark it complete by themselves. The billing gate stays intact because each PO still needs its billable tickets — normally the progress bills — to reach Stage 5 before the PO reads Complete.
+
+**Contract value (VAT-inclusive, ₱).** Stored once per PO, not on every ticket, at `artifacts/mcps-bizops-hub/public/data/pos/{po number}`. Coordinators and the Managing Director set it from PO Summary. Viewers can read it. Unbilled = contract value + approved variation orders − billed to date. If billed is higher than the contract plus approved variation orders, the summary shows a warning.
+
+**Tickets already in Firestore.** They keep their ids and their stage. Rev. 2 fields are required when a ticket is created. An update to an older ticket is still allowed when those fields are absent. Publish the new `firestore.rules` before using the new fields (see step 6). This update does not publish the rules for you.

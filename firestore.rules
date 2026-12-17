@@ -7,10 +7,35 @@ rules_version = '2';
 //
 // Data path (do not rename — existing tickets live here):
 //   artifacts/mcps-bizops-hub/public/data/tickets/{ticketId}
+// One contract value per PO (Rev. 2):
+//   artifacts/mcps-bizops-hub/public/data/pos/{poNumber with / replaced by ~}
+//     poNumber: string (1–99, no ~)
+//     client: string (0–199)
+//     contractValue: number >= 0 (VAT-inclusive PHP)
+//     updatedAt: string
+//     updatedBy: string (the signed-in email)
 // Staff list:
 //   artifacts/mcps-bizops-hub/public/data/allowlist/{lowercase-email}
 // First admin lock (created once from the sign-in screen, no code edit):
 //   artifacts/mcps-bizops-hub/public/data/meta/bootstrap
+//
+// Rev. 2 ticket fields (required on create; on update only when the doc
+// already has a ticketType or the write adds one). Legacy docs with no
+// ticketType keep the Rev. 1 COCA + RFB gate and may omit the new fields.
+//   ticketType: STEP0 | SUPPLY | MOBILIZATION | PROGRESS_BILLING |
+//               VARIATION_ORDER | PMS_VISIT | REPAIR | P1_EMERGENCY
+//   poNumber: required except STEP0 and P1_EMERGENCY (empty allowed)
+//   amount: number >= 0, required only on PROGRESS_BILLING and VARIATION_ORDER,
+//           and forbidden on every other typed ticket
+//   retention: bool, only on PROGRESS_BILLING
+//   proofType: COCA | SIGNED_DR | SIGNED_SERVICE_REPORT, required on billable
+//              types (keep in sync with PROOF_TYPES in sop.js)
+//   completionNote: required to reach DONE for STEP0, MOBILIZATION, VARIATION_ORDER
+//   clientApprovalRef: required on VARIATION_ORDER unless priority is P1
+// Billable Stage 5 (SUPPLY, PROGRESS_BILLING, PMS_VISIT, REPAIR, P1_EMERGENCY,
+// and legacy tickets with no type): signed proof (cocaReceived + date) and RFB.
+// A ticket already in DONE cannot change billable/non-billable class in the
+// same write. Closing a legacy ticket still requires proof + RFB.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -149,10 +174,6 @@ service cloud.firestore {
         && request.resource.data.rfbSubmittedAt.size() > 0;
     }
 
-    function billingOkOnCreate() {
-      return request.resource.data.columnId != 'DONE' || hasBilling();
-    }
-
     function alreadyBilled() {
       return 'cocaReceived' in resource.data
         && resource.data.cocaReceived == true
@@ -160,22 +181,227 @@ service cloud.firestore {
         && resource.data.rfbSubmitted == true;
     }
 
-    function billingOkOnUpdate() {
-      return request.resource.data.columnId != 'DONE'
-        || hasBilling()
+    function hasTicketType() {
+      return 'ticketType' in request.resource.data;
+    }
+
+    function knownTicketType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in [
+          'STEP0', 'SUPPLY', 'MOBILIZATION', 'PROGRESS_BILLING',
+          'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+        ];
+    }
+
+    function billableType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in [
+          'SUPPLY', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+        ];
+    }
+
+    function nonBillableType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in ['STEP0', 'MOBILIZATION', 'VARIATION_ORDER'];
+    }
+
+    function amountType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in ['PROGRESS_BILLING', 'VARIATION_ORDER'];
+    }
+
+    function poOptionalType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in ['STEP0', 'P1_EMERGENCY'];
+    }
+
+    function storedBillable() {
+      return 'ticketType' in resource.data
+        && resource.data.ticketType in [
+          'SUPPLY', 'PROGRESS_BILLING', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+        ];
+    }
+
+    function storedNonBillable() {
+      return 'ticketType' in resource.data
+        && resource.data.ticketType in ['STEP0', 'MOBILIZATION', 'VARIATION_ORDER'];
+    }
+
+    function ticketTypeOkOnCreate() {
+      return knownTicketType();
+    }
+
+    // Legacy docs have no ticketType. Once a type is stored, it can change
+    // only while the ticket is not entering or staying in Stage 5.
+    function ticketTypeOkOnUpdate() {
+      return (
+        !hasTicketType()
+        && !('ticketType' in resource.data)
+      ) || (
+        knownTicketType()
+        && (
+          !('ticketType' in resource.data)
+          || request.resource.data.ticketType == resource.data.ticketType
+          || (resource.data.columnId != 'DONE' && request.resource.data.columnId != 'DONE')
+        )
+      );
+    }
+
+    function poNumberOk() {
+      return (
+        !('poNumber' in request.resource.data)
         || (
-          resource.data.columnId == 'DONE'
+          request.resource.data.poNumber is string
+          && request.resource.data.poNumber.size() < 100
+          && !request.resource.data.poNumber.matches('.*~.*')
+        )
+      ) && (
+        !hasTicketType()
+        || poOptionalType()
+        || (
+          'poNumber' in request.resource.data
+          && request.resource.data.poNumber is string
+          && request.resource.data.poNumber.size() > 0
+        )
+      );
+    }
+
+    function amountValueOk() {
+      return 'amount' in request.resource.data
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.amount <= 1000000000000;
+    }
+
+    function amountOk() {
+      return (
+        !hasTicketType()
+        && (!('amount' in request.resource.data) || amountValueOk())
+      ) || (
+        amountType()
+        && amountValueOk()
+      ) || (
+        hasTicketType()
+        && !amountType()
+        && !('amount' in request.resource.data)
+      );
+    }
+
+    function retentionOk() {
+      return !('retention' in request.resource.data)
+        || (
+          hasTicketType()
+          && request.resource.data.ticketType == 'PROGRESS_BILLING'
+          && request.resource.data.retention is bool
+        );
+    }
+
+    // Keep this list identical to PROOF_TYPES in sop.js.
+    function proofTypeOk() {
+      return (
+        billableType()
+        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT']
+      ) || (
+        !billableType()
+        && !('proofType' in request.resource.data)
+      );
+    }
+
+    function clientApprovalOk() {
+      return (
+        !hasTicketType()
+        && !('clientApprovalRef' in request.resource.data)
+      ) || (
+        hasTicketType()
+        && request.resource.data.ticketType != 'VARIATION_ORDER'
+        && !('clientApprovalRef' in request.resource.data)
+      ) || (
+        hasTicketType()
+        && request.resource.data.ticketType == 'VARIATION_ORDER'
+        && request.resource.data.priority == 'P1'
+        && (
+          !('clientApprovalRef' in request.resource.data)
+          || (
+            request.resource.data.clientApprovalRef is string
+            && request.resource.data.clientApprovalRef.size() < 300
+          )
+        )
+      ) || (
+        hasTicketType()
+        && request.resource.data.ticketType == 'VARIATION_ORDER'
+        && request.resource.data.priority != 'P1'
+        && request.resource.data.clientApprovalRef is string
+        && request.resource.data.clientApprovalRef.size() > 0
+        && request.resource.data.clientApprovalRef.size() < 300
+      );
+    }
+
+    function noteShapeOk() {
+      return !('completionNote' in request.resource.data)
+        || (
+          request.resource.data.completionNote is string
+          && request.resource.data.completionNote.size() > 0
+          && request.resource.data.completionNote.size() < 2000
+        );
+    }
+
+    function hasCompletionNote() {
+      return 'completionNote' in request.resource.data
+        && request.resource.data.completionNote is string
+        && request.resource.data.completionNote.size() > 0;
+    }
+
+    function stage5OnCreate() {
+      return request.resource.data.columnId != 'DONE'
+        || (billableType() && hasBilling())
+        || (nonBillableType() && hasCompletionNote());
+    }
+
+    // Legacy (no stored type) still needs proof + RFB to be DONE, including
+    // when this write also adds a type. A stored non-billable type closes
+    // with a note. A stored billable type still needs proof + RFB.
+    function stage5OnUpdate() {
+      return request.resource.data.columnId != 'DONE'
+        || (
+          !('ticketType' in resource.data)
+          && resource.data.columnId == 'DONE'
           && 'legacyCompleted' in resource.data
           && resource.data.legacyCompleted == true
           && 'legacyCompleted' in request.resource.data
           && request.resource.data.legacyCompleted == true
         )
         || (
-          resource.data.columnId == 'DONE'
+          !('ticketType' in resource.data)
+          && resource.data.columnId == 'DONE'
           && 'legacyCompleted' in request.resource.data
           && request.resource.data.legacyCompleted == true
           && !alreadyBilled()
+        )
+        || (
+          !('ticketType' in resource.data)
+          && hasBilling()
+        )
+        || (
+          storedBillable()
+          && hasTicketType()
+          && request.resource.data.ticketType == resource.data.ticketType
+          && hasBilling()
+        )
+        || (
+          storedNonBillable()
+          && hasTicketType()
+          && request.resource.data.ticketType == resource.data.ticketType
+          && hasCompletionNote()
         );
+    }
+
+    function rev2Ok() {
+      return poNumberOk()
+        && amountOk()
+        && retentionOk()
+        && proofTypeOk()
+        && clientApprovalOk()
+        && noteShapeOk();
     }
 
     function legacyOkOnCreate() {
@@ -212,9 +438,11 @@ service cloud.firestore {
         && request.resource.data.createdByEmail == authEmail()
         && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
         && request.resource.data.priority in ['P1', 'P2', 'P3']
+        && ticketTypeOkOnCreate()
+        && rev2Ok()
         && intakeGateOnCreate()
         && blockedOkOnCreate()
-        && billingOkOnCreate()
+        && stage5OnCreate()
         && legacyOkOnCreate();
     }
 
@@ -231,10 +459,35 @@ service cloud.firestore {
           request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
           || ('coordinator' in resource.data && request.resource.data.coordinator == resource.data.coordinator)
         )
+        && ticketTypeOkOnUpdate()
+        && rev2Ok()
         && intakeGateOnUpdate()
         && blockedOkOnUpdate()
-        && billingOkOnUpdate()
+        && stage5OnUpdate()
         && legacyOkOnUpdate();
+    }
+
+    function poContractOk(poId) {
+      return canWrite()
+        && request.resource.data.keys().hasOnly(['poNumber', 'client', 'contractValue', 'updatedAt', 'updatedBy'])
+        && request.resource.data.poNumber is string
+        && request.resource.data.poNumber.size() > 0
+        && request.resource.data.poNumber.size() < 100
+        && !request.resource.data.poNumber.matches('.*~.*')
+        && poId.size() > 0
+        && poId.size() < 160
+        && poId != '.'
+        && poId != '..'
+        && request.resource.data.poNumber.split('/') == poId.split('~')
+        && request.resource.data.client is string
+        && request.resource.data.client.size() < 200
+        && request.resource.data.contractValue is number
+        && request.resource.data.contractValue >= 0
+        && request.resource.data.contractValue <= 1000000000000
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() > 10
+        && request.resource.data.updatedAt.size() < 40
+        && request.resource.data.updatedBy == authEmail();
     }
 
     match /artifacts/mcps-bizops-hub/public/data/meta/bootstrap {
@@ -282,6 +535,14 @@ service cloud.firestore {
       allow read: if canRead();
       allow create: if createTicketOk(ticketId);
       allow update: if updateTicketOk(ticketId);
+      allow delete: if isAdmin();
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/pos/{poId} {
+      allow read: if canRead();
+      allow create: if poContractOk(poId);
+      allow update: if poContractOk(poId)
+        && request.resource.data.poNumber == resource.data.poNumber;
       allow delete: if isAdmin();
     }
 

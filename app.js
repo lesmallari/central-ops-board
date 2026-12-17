@@ -5,14 +5,17 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
   getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, runTransaction, getDoc,
-  connectFirestoreEmulator
+  connectFirestoreEmulator, deleteField
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { firebaseConfig, configStatus } from "./firebase-config.js";
 import {
   APP_ID, COLUMNS, COORDINATORS, DEPARTMENTS, MUTABLE_KEYS,
   mergeChecklist, intakeMissing, canMove, validateDraft, stagePatch, returnedItems,
   migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber, formatBizId,
-  historySummary, stageName, checklistFor, mergePatch
+  historySummary, stageName, mergePatch,
+  TICKET_TYPES, PROOF_TYPES, PROOF_LABELS, ticketTypeMeta, proofLabel, normalizePoNumber,
+  poDocId, formatPeso, isValidAmount, needsMdReview, voApprovalWarning, summarizePurchaseOrders,
+  disallowedFieldKeys, sampleTicketDrafts, SAMPLE_PO, SAMPLE_CONTRACT_VALUE, P1_PO_PLACEHOLDER
 } from "./sop.js";
 
 const USE_EMULATOR = new URLSearchParams(location.search).get("emulator") === "1";
@@ -103,6 +106,9 @@ let unsubTickets = null;
 let unsubProfile = null;
 let unsubBoot = null;
 let unsubStaff = null;
+let unsubPos = null;
+let poRecords = [];
+let poListenError = "";
 let staffRows = [];
 const migrationAttempted = new Set();
 const access = {
@@ -419,11 +425,14 @@ function applyRoleChrome() {
 }
 
 function stopListeners() {
-  [unsubTickets, unsubProfile, unsubBoot, unsubStaff].forEach((unsub) => { if (unsub) unsub(); });
+  [unsubTickets, unsubProfile, unsubBoot, unsubStaff, unsubPos].forEach((unsub) => { if (unsub) unsub(); });
   unsubTickets = null;
   unsubProfile = null;
   unsubBoot = null;
   unsubStaff = null;
+  unsubPos = null;
+  poRecords = [];
+  poListenError = "";
 }
 
 function decideAccess() {
@@ -472,6 +481,7 @@ function enterApp(role, displayName) {
     renderApp();
     setSync("connecting");
     startTicketListener();
+    startPoListener();
     if (role === "admin") watchStaff();
   }
 }
@@ -606,6 +616,7 @@ async function persistTicket(before, draft) {
     next.createdByEmail = who.email;
     next.createdByName = who.name;
     next.history = [{ at: now, byEmail: who.email, byName: who.name, summary: "Created the ticket" }];
+    for (const key of disallowedFieldKeys(next)) delete next[key];
     await setDoc(ticketRef(id), cleanDoc(next));
     return { ok: true, id, skipped: [] };
   }
@@ -626,6 +637,9 @@ async function persistTicket(before, draft) {
       next,
       MUTABLE_KEYS.filter((key) => key !== "intakeSatisfied")
     );
+    for (const key of disallowedFieldKeys(next)) {
+      if (Object.prototype.hasOwnProperty.call(server, key)) patch[key] = deleteField();
+    }
     const merged = { ...server, ...patch };
     patch.intakeSatisfied = intakeMissing(merged).length === 0;
     patch.updatedAt = now;
@@ -692,139 +706,25 @@ async function addStaff(event) {
   }
 }
 
-function sampleDrafts() {
-  const hoursAgo = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
-  const partialSales = checklistFor("SALES").map((item, index) => ({ ...item, done: index > 0 && index < 4 }));
-  return [
-    {
-      title: "Vertis North site access — intake incomplete",
-      client: "Vertis North Tower",
-      sourceDept: "SALES",
-      targetDept: "ADMIN",
-      coordinator: "SC1",
-      priority: "P2",
-      columnId: "INTAKE",
-      sourceEmail: "Gmail: Vertis North gate pass request",
-      description: "Sales sent the site. Signed agreement and the TC capacity check are still missing.",
-      checklist: partialSales,
-      isBlocked: false,
-      blockingParty: "",
-      blockerReason: "",
-      unblockBy: "",
-      emergencyApprover: "",
-      cocaReceived: false,
-      cocaReceivedAt: "",
-      rfbSubmitted: false,
-      rfbSubmittedAt: ""
-    },
-    {
-      title: "Deposit receipt missing — Ortigas billing",
-      client: "Ortigas Data Center",
-      sourceDept: "FINANCE",
-      targetDept: "SALES",
-      coordinator: "SC2",
-      priority: "P2",
-      columnId: "RETURNED",
-      sourceEmail: "Gmail: Ortigas deposit follow-up",
-      description: "Returned to Finance until the deposit receipt is attached.",
-      checklist: checklistFor("FINANCE").map((item) => ({ ...item, done: item.label !== "Deposit Receipt" })),
-      isBlocked: false,
-      blockingParty: "",
-      blockerReason: "",
-      unblockBy: "",
-      emergencyApprover: "",
-      cocaReceived: false,
-      cocaReceivedAt: "",
-      rfbSubmitted: false,
-      rfbSubmittedAt: ""
-    },
-    {
-      title: "BGC switchgear — accepted, waiting on GANTT",
-      client: "BGC Corporate Plaza",
-      sourceDept: "TECH",
-      targetDept: "TECH",
-      coordinator: "SC3",
-      priority: "P2",
-      columnId: "QUEUED",
-      sourceEmail: "Gmail: BGC milestone pack",
-      description: "Tech inputs are complete. Queued for the engineer schedule.",
-      checklist: checklistFor("TECH").map((item) => ({ ...item, done: true })),
-      isBlocked: false,
-      blockingParty: "",
-      blockerReason: "",
-      unblockBy: "",
-      emergencyApprover: "",
-      cocaReceived: false,
-      cocaReceivedAt: "",
-      rfbSubmitted: false,
-      rfbSubmittedAt: ""
-    },
-    {
-      title: "Makati feeder BOQ in execution",
-      client: "Makati Feeder Line",
-      sourceDept: "SALES",
-      targetDept: "TECH",
-      coordinator: "TC",
-      priority: "P2",
-      columnId: "IN_PROGRESS",
-      sourceEmail: "Gmail: Makati feeder award",
-      description: "Crew is on the BOQ. Owner is the tech coordinator.",
-      checklist: checklistFor("SALES").map((item) => ({ ...item, done: true })),
-      isBlocked: false,
-      blockingParty: "",
-      blockerReason: "",
-      unblockBy: "",
-      emergencyApprover: "",
-      cocaReceived: false,
-      cocaReceivedAt: "",
-      rfbSubmitted: false,
-      rfbSubmittedAt: ""
-    },
-    {
-      title: "Gate pass held by site admin",
-      client: "Vertis North Tower",
-      sourceDept: "ADMIN",
-      targetDept: "ADMIN",
-      coordinator: "SC1",
-      priority: "P1",
-      columnId: "BLOCKED",
-      sourceEmail: "Gmail: Vertis safety permit",
-      description: "Work is ready. Site admin has not released the gate pass.",
-      checklist: checklistFor("ADMIN").map((item) => ({ ...item, done: true })),
-      isBlocked: true,
-      blockingParty: "Site admin — Vertis North",
-      blockerReason: "Gate pass not released",
-      unblockBy: todayISO(),
-      blockedAt: hoursAgo(50),
-      emergencyApprover: "",
-      cocaReceived: false,
-      cocaReceivedAt: "",
-      rfbSubmitted: false,
-      rfbSubmittedAt: ""
-    },
-    {
-      title: "Ortigas milestone 2 — COCA and RFB done",
-      client: "Ortigas Data Center",
-      sourceDept: "TECH",
-      targetDept: "FINANCE",
-      coordinator: "SC2",
-      priority: "P2",
-      columnId: "DONE",
-      sourceEmail: "Gmail: Ortigas COCA signed",
-      description: "Signed COCA is in, and the RFB was sent to Finance.",
-      checklist: checklistFor("TECH").map((item) => ({ ...item, done: true })),
-      isBlocked: false,
-      blockingParty: "",
-      blockerReason: "",
-      unblockBy: "",
-      emergencyApprover: "",
-      cocaReceived: true,
-      cocaReceivedAt: todayISO(),
-      rfbSubmitted: true,
-      rfbSubmittedAt: todayISO()
-    }
-  ];
+function startPoListener() {
+  if (unsubPos) unsubPos();
+  poListenError = "";
+  unsubPos = onSnapshot(collection(db, "artifacts", APP_ID, "public", "data", "pos"), (snap) => {
+    poListenError = "";
+    poRecords = [];
+    snap.forEach((docSnap) => poRecords.push({ id: docSnap.id, ...docSnap.data() }));
+    if (!$("po-summary-modal").classList.contains("hidden")) renderPoSummary();
+  }, (err) => {
+    console.error(err);
+    poListenError = "Purchase-order contract values could not be loaded. Publish the updated firestore.rules, then reload.";
+    if (!$("po-summary-modal").classList.contains("hidden")) renderPoSummary();
+  });
 }
+
+function sampleDrafts() {
+  return sampleTicketDrafts();
+}
+
 
 function visibleTickets() {
   return tickets.map(displayTicket);
@@ -835,18 +735,51 @@ function getFilteredTickets() {
   const dept = $("filter-dept").value;
   const coord = $("filter-coord").value;
   const prio = $("filter-priority").value;
-  const hasAny = q || dept !== "ALL" || coord !== "ALL" || prio !== "ALL" || filterBlockersOnly || standupFocusMode;
+  const poFilter = normalizePoNumber($("filter-po")?.value || "");
+  const hasAny = q || dept !== "ALL" || coord !== "ALL" || prio !== "ALL" || poFilter || filterBlockersOnly || standupFocusMode;
   $("btn-clear-filters").classList.toggle("hidden", !hasAny);
+  syncPoFilterOptions();
   return visibleTickets().filter((t) => {
-    const hay = `${t.id} ${t.title} ${t.client || ""} ${t.description || ""} ${t.blockerReason || ""} ${t.blockingParty || ""}`.toLowerCase();
+    const hay = `${t.id} ${t.title} ${t.client || ""} ${t.poNumber || ""} ${t.ticketType || ""} ${t.description || ""} ${t.blockerReason || ""} ${t.blockingParty || ""}`.toLowerCase();
     if (q && !hay.includes(q)) return false;
     if (dept !== "ALL" && t.sourceDept !== dept && t.targetDept !== dept) return false;
     if (coord !== "ALL" && t.coordinator !== coord) return false;
     if (prio !== "ALL" && t.priority !== prio) return false;
+    if (poFilter && !poFilterMatches(t, poFilter)) return false;
     if (filterBlockersOnly && t.columnId !== "BLOCKED" && !t.isBlocked) return false;
     if (standupFocusMode && t.priority !== "P1" && t.columnId !== "BLOCKED" && !t.isBlocked) return false;
     return true;
   });
+}
+
+function poFilterMatches(ticket, poFilter) {
+  const ticketPo = normalizePoNumber(ticket.poNumber);
+  const needle = poFilter.toLowerCase();
+  if (needle === "(po missing)" || needle === "po missing" || needle === "missing") return !ticketPo;
+  return ticketPo.toLowerCase().includes(needle);
+}
+
+function syncPoFilterOptions() {
+  const list = $("filter-po-list");
+  if (!list) return;
+  const values = new Set();
+  let missing = false;
+  for (const ticket of visibleTickets()) {
+    const po = normalizePoNumber(ticket.poNumber);
+    if (po) values.add(po);
+    else missing = true;
+  }
+  for (const record of poRecords) {
+    const po = normalizePoNumber(record.poNumber);
+    if (po) values.add(po);
+  }
+  const options = [...values].sort((a, b) => a.localeCompare(b));
+  if (missing) options.push("(PO missing)");
+  const html = options.map((po) => `<option value="${escapeHtml(po)}"></option>`).join("");
+  if (list.dataset.sig !== html) {
+    list.innerHTML = html;
+    list.dataset.sig = html;
+  }
 }
 
 function renderStats() {
@@ -903,6 +836,36 @@ function stageSelectHtml(ticketId, selected) {
   </label>`;
 }
 
+function poChipHtml(ticket) {
+  const po = normalizePoNumber(ticket.poNumber);
+  if (!po) return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">PO: missing</span>`;
+  if (po === P1_PO_PLACEHOLDER) return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-200 border border-amber-500/35">PO: P1-PENDING</span>`;
+  return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide bg-sky-500/15 text-sky-100 border border-sky-500/40">PO ${escapeHtml(po)}</span>`;
+}
+
+function typeChipHtml(ticket) {
+  const meta = ticketTypeMeta(ticket.ticketType);
+  if (!meta) return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">Type: —</span>`;
+  return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-violet-500/15 text-violet-200 border border-violet-500/35">${escapeHtml(meta.short)}</span>`;
+}
+
+function rev2ChipRow(ticket) {
+  const meta = ticketTypeMeta(ticket.ticketType);
+  const amount = meta?.amount && isValidAmount(ticket.amount)
+    ? `<span class="text-[11px] font-mono font-semibold text-emerald-200">${formatPeso(ticket.amount)} <span class="font-sans font-medium text-slate-500">VAT-inclusive</span></span>`
+    : "";
+  const retention = ticket.ticketType === "PROGRESS_BILLING" && ticket.retention === true
+    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-fuchsia-500/15 text-fuchsia-200 border border-fuchsia-500/35">Retention</span>`
+    : "";
+  const review = needsMdReview(ticket)
+    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-100 border border-amber-500/40">MD review</span>`
+    : "";
+  const voDue = voApprovalWarning(ticket)
+    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-200 border border-amber-500/35">VO approval due within 48h</span>`
+    : "";
+  return `<div class="flex flex-wrap items-center gap-1">${poChipHtml(ticket)}${typeChipHtml(ticket)}${retention}${review}${voDue}</div>${amount ? `<div class="mt-1">${amount}</div>` : ""}`;
+}
+
 function renderCardHTML(t) {
   const prioBorder = t.priority === "P1" ? "border-l-red-500" : t.priority === "P2" ? "border-l-amber-400" : "border-l-blue-400";
   const prioBadge = t.priority === "P1"
@@ -932,7 +895,8 @@ function renderCardHTML(t) {
         </div>
       </div>
       <div>
-        <h3 class="text-xs font-bold text-slate-100 leading-snug">${escapeHtml(t.title)}</h3>
+        ${rev2ChipRow(t)}
+        <h3 class="text-xs font-bold text-slate-100 leading-snug mt-1">${escapeHtml(t.title)}</h3>
         ${t.client ? `<p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(t.client)}</p>` : ""}
       </div>
       <div class="flex items-center gap-1.5 text-[10px]">
@@ -1004,6 +968,7 @@ function listCardHTML(t) {
       <span class="font-mono text-[11px] text-slate-400">${escapeHtml(t.id)}</span>
       <span class="text-[11px] font-bold text-slate-200">${escapeHtml(t.priority || "—")} · ${escapeHtml(t.coordinator || "—")}</span>
     </div>
+    ${rev2ChipRow(t)}
     <h3 class="text-sm font-bold text-slate-100">${escapeHtml(t.title)}</h3>
     <p class="text-xs text-slate-400">${t.client ? `${escapeHtml(t.client)} · ` : ""}${escapeHtml(blockedNote || t.description || "")}</p>
     <p class="text-[11px] text-slate-500">${escapeHtml(t.sourceDept || "—")} → ${escapeHtml(t.targetDept || "—")}${t.legacyCompleted && t.columnId === "DONE" ? " · Legacy" : ""}</p>
@@ -1044,6 +1009,7 @@ function renderListView(filtered) {
           </div>
         </td>
         <td class="py-3 px-4 max-w-xs">
+          <div class="mb-1">${rev2ChipRow(t)}</div>
           <div class="font-bold text-slate-100 truncate">${escapeHtml(t.title)}</div>
           <div class="text-[11px] text-slate-400 truncate">${t.client ? `${escapeHtml(t.client)} · ` : ""}${blockedNote ? escapeHtml(blockedNote) : escapeHtml(t.description || "—")}</div>
         </td>
@@ -1142,9 +1108,33 @@ async function moveTicketToStage(ticketId, target) {
 function syncStageSections() {
   const stage = $("form-stage").value;
   const priority = $("form-priority").value;
+  const type = $("form-ticket-type").value;
+  const meta = ticketTypeMeta(type);
+  const legacy = !type;
+  const billable = legacy || !meta || meta.billable;
   $("blocker-section").classList.toggle("hidden", stage !== "BLOCKED");
-  $("billing-section").classList.toggle("hidden", stage !== "DONE");
+  $("billing-section").classList.toggle("hidden", stage !== "DONE" || !billable);
   $("emergency-section").classList.toggle("hidden", priority !== "P1");
+  $("form-amount-wrap").classList.toggle("hidden", !meta?.amount);
+  $("form-proof-wrap").classList.toggle("hidden", !meta?.billable);
+  $("form-retention-wrap").classList.toggle("hidden", type !== "PROGRESS_BILLING");
+  $("form-vo-wrap").classList.toggle("hidden", type !== "VARIATION_ORDER");
+  $("form-completion-wrap").classList.toggle("hidden", !meta || meta.billable);
+  const poRequired = Boolean(meta && !meta.poOptional);
+  $("form-po-req").classList.toggle("hidden", !poRequired);
+  const poHelp = $("form-po-help");
+  if (!meta) poHelp.textContent = "Existing ticket. Choose a type when you know it. The PO can stay blank until then.";
+  else if (type === "P1_EMERGENCY") poHelp.textContent = "Optional until the PO arrives. You can enter P1-PENDING.";
+  else if (meta.poOptional) poHelp.textContent = "Optional for a pre-award capacity check.";
+  else poHelp.textContent = "Required. One PO can hold several tickets.";
+  const proof = proofLabel($("form-proof-type").value || PROOF_TYPES[0]);
+  $("form-proof-label").textContent = meta?.billable ? `Stage 5 proof received (${proof})` : "Signed COCA received";
+  $("form-proof-date-label").textContent = "Date received";
+  const amount = Number($("form-amount").value);
+  const p1Vo = type === "VARIATION_ORDER" && priority === "P1";
+  $("form-vo-warning").classList.toggle("hidden", !p1Vo);
+  $("form-approval-req").classList.toggle("hidden", p1Vo || type !== "VARIATION_ORDER");
+  $("form-md-review").classList.toggle("hidden", !(type === "VARIATION_ORDER" && Number.isFinite(amount) && amount >= 100000));
   const raw = editingBaseline;
   if (stage === "BLOCKED" && raw) {
     const view = { ...raw, blockedAt: raw.blockedAt, columnId: "BLOCKED" };
@@ -1156,6 +1146,8 @@ function syncStageSections() {
 
 function readForm() {
   const before = editingBaseline;
+  const type = $("form-ticket-type").value;
+  const meta = ticketTypeMeta(type);
   const draft = {
     ...(before || {}),
     title: $("form-title").value.trim(),
@@ -1181,6 +1173,45 @@ function readForm() {
     rfbSubmitted: $("form-rfb").checked,
     rfbSubmittedAt: $("form-rfb-date").value
   };
+  const po = normalizePoNumber($("form-po").value);
+  if (!type) {
+    delete draft.ticketType;
+    if (po) draft.poNumber = po;
+    else if (!before || !normalizePoNumber(before.poNumber)) delete draft.poNumber;
+    else draft.poNumber = "";
+    if (!before || before.amount === undefined) delete draft.amount;
+    else draft.amount = before.amount;
+    if (!before || before.proofType === undefined) delete draft.proofType;
+    else draft.proofType = before.proofType;
+    if (!before || before.retention === undefined) delete draft.retention;
+    else draft.retention = before.retention;
+    if (!before || before.clientApprovalRef === undefined) delete draft.clientApprovalRef;
+    else draft.clientApprovalRef = before.clientApprovalRef;
+    if (!before || before.completionNote === undefined) delete draft.completionNote;
+    else draft.completionNote = before.completionNote;
+    return draft;
+  }
+  draft.ticketType = type;
+  draft.poNumber = po;
+  if (meta?.amount) {
+    const raw = $("form-amount").value.trim();
+    draft.amount = raw === "" ? undefined : Number(raw);
+  } else {
+    delete draft.amount;
+  }
+  if (type === "PROGRESS_BILLING") draft.retention = $("form-retention").checked;
+  else delete draft.retention;
+  if (meta?.billable) {
+    const proof = $("form-proof-type").value;
+    draft.proofType = PROOF_TYPES.includes(proof) ? proof : PROOF_TYPES[0];
+  } else {
+    delete draft.proofType;
+  }
+  if (type === "VARIATION_ORDER") draft.clientApprovalRef = $("form-client-approval").value.trim();
+  else delete draft.clientApprovalRef;
+  const note = $("form-completion-note").value.trim();
+  if (note) draft.completionNote = note;
+  else delete draft.completionNote;
   return draft;
 }
 
@@ -1261,6 +1292,13 @@ function openTicketModal(ticketId = null, presetStage = null) {
     $("form-coca-date").value = raw.cocaReceivedAt || "";
     $("form-rfb").checked = Boolean(raw.rfbSubmitted);
     $("form-rfb-date").value = raw.rfbSubmittedAt || "";
+    renderTypeOptions(raw.ticketType || "", !raw.ticketType);
+    $("form-po").value = raw.poNumber || "";
+    $("form-amount").value = isValidAmount(raw.amount) ? String(raw.amount) : "";
+    $("form-proof-type").value = PROOF_TYPES.includes(raw.proofType) ? raw.proofType : PROOF_TYPES[0];
+    $("form-retention").checked = raw.retention === true;
+    $("form-client-approval").value = raw.clientApprovalRef || "";
+    $("form-completion-note").value = raw.completionNote || "";
     editingChecklist = mergeChecklist(raw.sourceDept || "SALES", raw.checklist);
     renderHistory(raw);
   } else {
@@ -1271,6 +1309,13 @@ function openTicketModal(ticketId = null, presetStage = null) {
     $("form-priority").value = "P2";
     $("form-source-dept").value = "SALES";
     $("form-target-dept").value = "TECH";
+    renderTypeOptions("", false);
+    $("form-po").value = "";
+    $("form-amount").value = "";
+    $("form-proof-type").value = PROOF_TYPES[0];
+    $("form-retention").checked = false;
+    $("form-client-approval").value = "";
+    $("form-completion-note").value = "";
     editingChecklist = mergeChecklist("SALES", []);
     renderHistory(null);
   }
@@ -1520,6 +1565,7 @@ function toggleBlockerFilter() {
 
 function resetFilters() {
   $("search-input").value = "";
+  if ($("filter-po")) $("filter-po").value = "";
   $("filter-dept").value = "ALL";
   $("filter-coord").value = "ALL";
   $("filter-priority").value = "ALL";
@@ -1530,7 +1576,18 @@ function resetFilters() {
   renderApp();
 }
 
+function renderTypeOptions(selected, allowBlank) {
+  const blank = allowBlank
+    ? `<option value="">Type: —</option>`
+    : `<option value="" disabled selected>Select a type</option>`;
+  $("form-ticket-type").innerHTML = blank + TICKET_TYPES.map((row) => `<option value="${row.id}">${escapeHtml(row.label)}</option>`).join("");
+  $("form-ticket-type").required = !allowBlank;
+  if (selected) $("form-ticket-type").value = selected;
+}
+
 function fillSelects() {
+  $("form-proof-type").innerHTML = PROOF_TYPES.map((id) => `<option value="${id}">${escapeHtml(PROOF_LABELS[id] || id)}</option>`).join("");
+  renderTypeOptions("", false);
   $("filter-coord").innerHTML = `<option value="ALL">All Coordinators</option>` + COORDINATORS.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join("");
   $("form-coordinator").innerHTML = COORDINATORS.map((c) => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join("");
   $("form-stage").innerHTML = COLUMNS.map((c) => `<option value="${c.id}">${escapeHtml(c.full)}</option>`).join("");
@@ -1636,6 +1693,109 @@ async function doSignOut() {
   setSync("signedout");
 }
 
+function openPoSummary() {
+  $("mobile-drawer").classList.add("hidden");
+  $("po-summary-modal").classList.remove("hidden");
+  renderPoSummary();
+}
+
+function renderPoSummary() {
+  const body = $("po-summary-body");
+  if (!body) return;
+  const activeField = document.activeElement;
+  if (activeField && activeField.closest("#po-summary-body") && activeField.matches("input, textarea")) return;
+  const rows = summarizePurchaseOrders(visibleTickets(), poRecords);
+  const write = canWriteRole();
+  const banner = poListenError
+    ? `<p class="rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-amber-100">${escapeHtml(poListenError)}</p>`
+    : "";
+  if (!rows.length) {
+    body.innerHTML = `${banner}<p class="text-slate-400">No purchase orders yet. Tickets with a PO / Job No. show up here, and a coordinator can set the contract value.</p>`;
+    return;
+  }
+  body.innerHTML = banner + rows.map((row) => {
+    const active = normalizePoNumber($("filter-po").value).toLowerCase() === row.poNumber.toLowerCase();
+    const title = row.missing ? "PO missing" : row.poNumber;
+    const statusClass = row.status === "Complete"
+      ? "bg-emerald-500/15 text-emerald-200 border-emerald-500/40"
+      : "bg-slate-800 text-slate-200 border-slate-600";
+    const contractLine = row.contractValue === null
+      ? "Not set"
+      : formatPeso(row.contractValue);
+    const unbilledLine = row.unbilled === null ? "Set a contract value" : formatPeso(row.unbilled);
+    const warning = row.over
+      ? `<p class="text-[11px] font-semibold text-red-200 bg-red-950/50 border border-red-500/40 rounded-lg px-2 py-1.5">Billed exceeds contract value plus approved variation orders.</p>`
+      : "";
+    const pending = row.pendingVo > 0
+      ? `<p class="text-[11px] text-amber-200">P1 variation orders still awaiting a client reference: ${formatPeso(row.pendingVo)}. They are not in the approved total yet.</p>`
+      : "";
+    const editor = write && !row.missing
+      ? `<form data-po-form="${escapeHtml(row.poNumber)}" class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 pt-1">
+          <label class="block text-[11px] text-slate-300">Client
+            <input data-po-client type="text" maxlength="199" value="${escapeHtml(row.client || "")}" class="mt-1 w-full bg-surface-950 border border-slate-700 rounded-xl px-3 text-slate-100">
+          </label>
+          <label class="block text-[11px] text-slate-300">Contract value (VAT-inclusive, ₱)
+            <input data-po-value type="number" min="0" step="0.01" inputmode="decimal" value="${row.contractValue === null ? "" : String(row.contractValue)}" class="mt-1 w-full bg-surface-950 border border-slate-700 rounded-xl px-3 text-slate-100">
+          </label>
+          <button type="submit" class="sm:self-end min-h-11 px-3 bg-brand-600 hover:bg-brand-500 text-white rounded-xl text-xs font-bold">Save</button>
+        </form>`
+      : (write ? `<p class="text-[11px] text-slate-500">Add a PO / Job No. on the ticket before a contract value can be stored.</p>` : `<p class="text-[11px] text-slate-500">View only.</p>`);
+    const updated = row.updatedBy ? `<p class="text-[10px] text-slate-500">Contract last set by ${escapeHtml(row.updatedBy)}</p>` : "";
+    return `<article class="bg-surface-950 border ${active ? "border-sky-500/50" : "border-slate-800"} rounded-2xl p-3 space-y-2">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h4 class="text-sm font-bold text-white">${escapeHtml(title)}</h4>
+          <p class="text-[11px] text-slate-400">${row.client ? escapeHtml(row.client) : "No client yet"} · ${row.ticketCount} ticket${row.ticketCount === 1 ? "" : "s"}</p>
+        </div>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusClass}">${escapeHtml(row.status)}</span>
+      </div>
+      <p class="text-[11px] text-slate-300">${escapeHtml(row.stageLabel)}</p>
+      <dl class="grid grid-cols-2 gap-x-3 gap-y-1.5">
+        <div><dt class="text-[10px] uppercase tracking-wide text-slate-500">Contract value (VAT-inclusive, ₱)</dt><dd class="font-mono text-slate-100">${escapeHtml(contractLine)}</dd></div>
+        <div><dt class="text-[10px] uppercase tracking-wide text-slate-500">Approved VOs (VAT-inclusive, ₱)</dt><dd class="font-mono text-slate-100">${formatPeso(row.approvedVo)}</dd></div>
+        <div><dt class="text-[10px] uppercase tracking-wide text-slate-500">Billed to date</dt><dd class="font-mono text-emerald-200">${formatPeso(row.billed)}</dd></div>
+        <div><dt class="text-[10px] uppercase tracking-wide text-slate-500">Retention billed</dt><dd class="font-mono text-fuchsia-200">${formatPeso(row.retentionBilled)}</dd></div>
+        <div class="col-span-2"><dt class="text-[10px] uppercase tracking-wide text-slate-500">Unbilled (contract + approved VOs − billed)</dt><dd class="font-mono text-slate-100">${escapeHtml(unbilledLine)}</dd></div>
+      </dl>
+      ${warning}
+      ${pending}
+      <p class="text-[10px] text-slate-500">Complete only when every billable ticket on this PO is in Stage 5. Retention is part of billed to date and is also shown on its own.</p>
+      ${updated}
+      ${editor}
+    </article>`;
+  }).join("");
+}
+
+async function savePoContract(poNumber, client, rawValue) {
+  if (!canWriteRole()) {
+    showToast("You have view-only access.", "warning");
+    return;
+  }
+  const po = normalizePoNumber(poNumber);
+  const id = poDocId(po);
+  if (!id) {
+    showToast("That PO / Job No. cannot be stored. Avoid the ~ character.", "warning");
+    return;
+  }
+  const contractValue = Number(String(rawValue).trim());
+  if (!isValidAmount(contractValue)) {
+    showToast("Contract value (VAT-inclusive, ₱) must be zero or more.", "warning");
+    return;
+  }
+  try {
+    await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "pos", id), {
+      poNumber: po,
+      client: String(client || "").trim().slice(0, 199),
+      contractValue,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actor().email
+    });
+    showToast(`Saved the contract value for ${po}.`, "success");
+  } catch (err) {
+    showToast(plainWriteError(err), "error");
+  }
+}
+
 function bindEvents() {
   $("gate-card").addEventListener("submit", (event) => {
     if (event.target.id === "signin-form") {
@@ -1713,6 +1873,8 @@ function bindEvents() {
   $("kpi-blocked").addEventListener("click", toggleBlockerFilter);
   $("kpi-done").addEventListener("click", () => { mobileActiveColumn = "DONE"; renderApp(); });
   $("search-input").addEventListener("input", renderApp);
+  $("filter-po").addEventListener("input", renderApp);
+  $("btn-po-summary").addEventListener("click", openPoSummary);
   $("filter-dept").addEventListener("change", renderApp);
   $("filter-coord").addEventListener("change", renderApp);
   $("filter-priority").addEventListener("change", renderApp);
@@ -1765,6 +1927,12 @@ function bindEvents() {
   });
   $("form-stage").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
   $("form-priority").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
+  $("form-ticket-type").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
+  $("form-proof-type").addEventListener("change", () => { syncStageSections(); refreshFormHint(); });
+  ["form-po", "form-amount", "form-client-approval", "form-completion-note"].forEach((id) => {
+    $(id).addEventListener("input", () => { syncStageSections(); refreshFormHint(); });
+  });
+  $("form-retention").addEventListener("change", refreshFormHint);
   $("form-checklist-items").addEventListener("change", (event) => {
     const box = event.target.closest("[data-check-idx]");
     if (!box) return;
@@ -1803,7 +1971,7 @@ function bindEvents() {
     }
     openConfirm(
       "Load sample tickets?",
-      "This adds six sample tickets with new BIZ numbers. It does not change or delete tickets already on the board.",
+      `This adds sample tickets for ${SAMPLE_PO} (several types) plus a contract value of ${formatPeso(SAMPLE_CONTRACT_VALUE)}. It does not change or delete tickets already on the board.`,
       "Load samples",
       async () => {
         for (const draft of sampleDrafts()) {
@@ -1818,8 +1986,20 @@ function bindEvents() {
             return;
           }
         }
+        try {
+          await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "pos", poDocId(SAMPLE_PO)), {
+            poNumber: SAMPLE_PO,
+            client: "Vertis North Tower",
+            contractValue: SAMPLE_CONTRACT_VALUE,
+            updatedAt: new Date().toISOString(),
+            updatedBy: actor().email
+          });
+        } catch (err) {
+          showToast(plainWriteError(err), "error");
+          return;
+        }
         closeModal("diagnostics-modal");
-        showToast("Sample tickets added. Existing tickets were left as they were.", "success");
+        showToast(`Sample tickets added for ${SAMPLE_PO}. Existing tickets were left as they were.`, "success");
       }
     );
   });
@@ -1862,13 +2042,19 @@ function bindEvents() {
   document.querySelectorAll("[data-close-modal]").forEach((button) => {
     button.addEventListener("click", () => closeModal(button.dataset.closeModal));
   });
-  ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal"].forEach((id) => {
+  ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal", "po-summary-modal"].forEach((id) => {
     const el = $(id);
     el.addEventListener("click", (event) => { if (event.target === el) closeModal(id); });
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal"].forEach(closeModal);
+    ["ticket-modal", "move-modal", "diagnostics-modal", "sop-modal", "confirm-modal", "gate-modal", "staff-modal", "po-summary-modal"].forEach(closeModal);
+  });
+  $("po-summary-body").addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-po-form]");
+    if (!form) return;
+    event.preventDefault();
+    savePoContract(form.dataset.poForm, form.querySelector("[data-po-client]").value, form.querySelector("[data-po-value]").value);
   });
 }
 
