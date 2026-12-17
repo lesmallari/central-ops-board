@@ -427,9 +427,18 @@ test("mobilization closes with a note, and billable types cannot reach stage 5 w
     columnId: "DONE",
     ...touch()
   }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MOB`), {
+    columnId: "DONE",
+    completionNote: "Installed and handed over",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:10:00.000Z")
+  }));
   await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-MOB`), {
     columnId: "DONE",
     completionNote: "Installed and handed over",
+    dpWaived: true,
+    dpWaiverReason: "Managing Director approved",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-14T08:10:00.000Z",
     ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:10:00.000Z")
   }));
 
@@ -628,6 +637,21 @@ test("downpayment lock, waiver, archive, and costing quote are enforced", async 
     dpWaivedBy: "les.mallari@gmail.com",
     dpWaivedAt: "2026-12-14T00:00:00.000Z"
   })));
+  await assertFails(setDoc(doc(coordinator, `${POS}/PO-LOCK`), poRecord("PO-LOCK", {
+    updatedBy: "sc1@mcps.test",
+    dpCollectedForSo: true,
+    dpCollectedAt: "2026-12-14T00:00:00.000Z",
+    dpCollectedTicketId: "BIZ-DP"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-DP`), ticket({
+    id: "BIZ-DP",
+    ticketType: "DOWNPAYMENT",
+    poNumber: "PO-LOCK",
+    proofType: "SIGNED_SO_PO",
+    amount: 1000,
+    dpCollected: true,
+    dpCollectedAt: "2026-12-14"
+  })));
   await assertSucceeds(setDoc(doc(coordinator, `${POS}/PO-LOCK`), poRecord("PO-LOCK", {
     updatedBy: "sc1@mcps.test",
     dpCollectedForSo: true,
@@ -705,4 +729,221 @@ test("downpayment lock, waiver, archive, and costing quote are enforced", async 
     archivedBy: "les.mallari@gmail.com",
     ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T10:05:00.000Z")
   }));
+});
+
+test("coordinator can close every non-billable type, and mobilization cannot skip the downpayment", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const who = {
+    createdByEmail: "sc1@mcps.test",
+    createdByName: "SC1",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1"
+  };
+  const stamp = touch("sc1@mcps.test", "SC1", "2026-12-17T02:00:00.000Z");
+
+  for (const type of ["STEP0", "COSTING_BOQ", "VARIATION_ORDER"]) {
+    const id = `BIZ-${type}`;
+    const row = ticket({
+      id,
+      ticketType: type,
+      columnId: "QUEUED",
+      sourceEmail: "Gmail: thread",
+      intakeSatisfied: true,
+      poNumber: type === "STEP0" || type === "COSTING_BOQ" ? "" : "SO-CLOSE",
+      ...who,
+      ...(type === "VARIATION_ORDER" ? { clientApprovalRef: "Client email", amount: 8000 } : {})
+    });
+    await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/${id}`), row));
+    await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/${id}`), {
+      columnId: "DONE",
+      completionNote: "Closed by the coordinator",
+      ...stamp
+    }));
+  }
+
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-EARLY`), ticket({
+    id: "BIZ-MOB-EARLY",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-EARLY`), ticket({
+    id: "BIZ-MOB-EARLY",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "DONE",
+    completionNote: "Skipped",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-Q`), ticket({
+    id: "BIZ-MOB-Q",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-Q`), {
+    columnId: "IN_PROGRESS",
+    ...stamp
+  }));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-Q`), {
+    columnId: "DONE",
+    completionNote: "Skipped from stage 2",
+    ...stamp
+  }));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-Q`), {
+    columnId: "BLOCKED",
+    isBlocked: true,
+    blockingParty: "Site",
+    blockerReason: "Gate",
+    unblockBy: "2026-12-20",
+    blockedAt: "2026-12-17T01:00:00.000Z",
+    ...stamp
+  }));
+
+  await assertFails(setDoc(doc(coordinator, `${POS}/SO-LOCK`), poRecord("SO-LOCK", {
+    updatedBy: "sc1@mcps.test",
+    dpCollectedForSo: true,
+    dpCollectedAt: "2026-12-17T01:00:00.000Z",
+    dpCollectedTicketId: "BIZ-MISSING"
+  })));
+
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-DP1`), ticket({
+    id: "BIZ-DP1",
+    ticketType: "DOWNPAYMENT",
+    poNumber: "SO-LOCK",
+    proofType: "SIGNED_SO_PO",
+    amount: 50000,
+    dpCollected: true,
+    dpCollectedAt: "2026-12-17"
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-DP1`), {
+    columnId: "DONE",
+    cocaReceived: true,
+    cocaReceivedAt: "2026-12-17",
+    rfbSubmitted: true,
+    rfbSubmittedAt: "2026-12-17",
+    dpCollected: false,
+    ...touch()
+  }));
+  await assertSucceeds(setDoc(doc(coordinator, `${POS}/SO-LOCK`), poRecord("SO-LOCK", {
+    updatedBy: "sc1@mcps.test",
+    dpCollectedForSo: true,
+    dpCollectedAt: "2026-12-17T01:00:00.000Z",
+    dpCollectedTicketId: "BIZ-DP1"
+  })));
+  await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-Q`), {
+    columnId: "DONE",
+    completionNote: "Downpayment is in",
+    ...stamp
+  }));
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-B`), ticket({
+    id: "BIZ-MOB-B",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "BLOCKED",
+    isBlocked: true,
+    blockingParty: "Site",
+    blockerReason: "Gate",
+    unblockBy: "2026-12-20",
+    blockedAt: "2026-12-17T01:00:00.000Z",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-B`), {
+    columnId: "DONE",
+    isBlocked: false,
+    completionNote: "Left blocked after the downpayment",
+    ...stamp
+  }));
+  await assertSucceeds(updateDoc(doc(coordinator, `${POS}/SO-LOCK`), {
+    creditHoldForSo: true,
+    updatedAt: "2026-12-17T04:00:00.000Z",
+    updatedBy: "sc1@mcps.test"
+  }));
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-SOHOLD`), ticket({
+    id: "BIZ-MOB-SOHOLD",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-HOLD`), ticket({
+    id: "BIZ-MOB-HOLD",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    checklist: [{ label: "Credit Hold Flag (overdue clients)", done: true }],
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-HOLD`), {
+    columnId: "IN_PROGRESS",
+    ...stamp
+  }));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WAV-HOLD`), ticket({
+    id: "BIZ-WAV-HOLD",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-LOCK",
+    poDocId: "SO-LOCK",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    checklist: [{ label: "Credit Hold Flag (overdue clients)", done: true }],
+    dpWaived: true,
+    dpWaiverReason: "Should fail",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-17T03:00:00.000Z"
+  })));
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-WAV-COORD`), ticket({
+    id: "BIZ-WAV-COORD",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-OTHER",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    dpWaived: true,
+    dpWaiverReason: "Coordinator tried",
+    dpWaivedBy: "sc1@mcps.test",
+    dpWaivedAt: "2026-12-17T03:00:00.000Z",
+    ...who
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-WAV-OK`), ticket({
+    id: "BIZ-WAV-OK",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-OTHER",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    dpWaived: true,
+    dpWaiverReason: "Managing Director approved",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-17T03:00:00.000Z"
+  })));
 });

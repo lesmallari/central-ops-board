@@ -22,11 +22,12 @@ rules_version = '2';
 // Rev. 2 ticket fields (required on create; on update only when the doc
 // already has a ticketType or the write adds one). Legacy docs with no
 // ticketType keep the Rev. 1 COCA + RFB gate and may omit the new fields.
-//   ticketType: STEP0 | SUPPLY | MOBILIZATION | PROGRESS_BILLING |
-//               VARIATION_ORDER | PMS_VISIT | REPAIR | P1_EMERGENCY
-//   poNumber: required except STEP0 and P1_EMERGENCY (empty allowed)
-//   amount: number >= 0, required only on PROGRESS_BILLING and VARIATION_ORDER,
-//           and forbidden on every other typed ticket
+//   ticketType: STEP0 | COSTING_BOQ | SUPPLY | MOBILIZATION | DOWNPAYMENT |
+//               PROGRESS_BILLING | VARIATION_ORDER | PMS_VISIT | REPAIR | P1_EMERGENCY
+//   poNumber: required except STEP0, COSTING_BOQ, and P1_EMERGENCY (empty allowed)
+//   amount: number >= 0. Required on supply, downpayment, progress billing,
+//           variation orders, PMS, and repair. P1 may omit it until Stage 5.
+//           Forbidden on Step 0, costing, and mobilization.
 //   retention: bool, only on PROGRESS_BILLING
 //   proofType: COCA | SIGNED_DR | SIGNED_SERVICE_REPORT, required on billable
 //              types (keep in sync with PROOF_TYPES in sop.js)
@@ -706,8 +707,247 @@ service cloud.firestore {
         && request.resource.data.title.size() < 300;
     }
 
+    // One allowlist read for writers. Bootstrap admin is the fallback, and
+    // it is not evaluated when the allowlist role is already admin or coordinator.
+    function writer() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
+        || signedIn()
+        && exists(bootPath())
+        && get(bootPath()).data.email == authEmail();
+    }
+
+    function hasAmount() {
+      return request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.amount <= 1000000000000;
+    }
+
+    function poSet() {
+      return request.resource.data.poNumber is string
+        && request.resource.data.poNumber.size() > 0
+        && request.resource.data.poNumber.size() < 100
+        && !request.resource.data.poNumber.matches('.*~.*');
+    }
+
+    function poLoose() {
+      return !('poNumber' in request.resource.data)
+        || (
+          request.resource.data.poNumber is string
+          && request.resource.data.poNumber.size() < 100
+          && !request.resource.data.poNumber.matches('.*~.*')
+        );
+    }
+
+    function quoteSet() {
+      return request.resource.data.quoteNo is string
+        && request.resource.data.quoteNo.size() > 0
+        && request.resource.data.quoteNo.size() < 80;
+    }
+
+    function closeWithNote() {
+      return request.resource.data.columnId != 'DONE'
+        || (
+          request.resource.data.completionNote is string
+          && request.resource.data.completionNote.size() > 0
+          && request.resource.data.completionNote.size() < 2000
+        );
+    }
+
+    function noBillFields() {
+      return !('amount' in request.resource.data)
+        && !('proofType' in request.resource.data)
+        && !('dpCollected' in request.resource.data)
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data));
+    }
+
+    function pastQueue() {
+      return request.resource.data.columnId in ['IN_PROGRESS', 'BLOCKED', 'DONE'];
+    }
+
+    function holdOnThisTicket() {
+      return 'checklist' in request.resource.data
+        && request.resource.data.checklist is list
+        && request.resource.data.checklist.hasAny([{
+          'label': 'Credit Hold Flag (overdue clients)',
+          'done': true
+        }]);
+    }
+
+    function soPath() {
+      return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/pos/$(request.resource.data.poDocId);
+    }
+
+    function soDocReady() {
+      return 'poDocId' in request.resource.data
+        && request.resource.data.poDocId is string
+        && request.resource.data.poDocId.size() > 0
+        && request.resource.data.poDocId.size() < 160
+        && exists(soPath());
+    }
+
+    function soCollectedClean() {
+      return soDocReady()
+        && get(soPath()).data.dpCollectedForSo == true
+        && (!('creditHoldForSo' in get(soPath()).data) || get(soPath()).data.creditHoldForSo != true)
+        && !holdOnThisTicket();
+    }
+
+    function allowAdmin() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'admin';
+    }
+
+    function step0Ok() {
+      return closeWithNote()
+        && noBillFields()
+        && poLoose()
+        && quoteSet()
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
+    }
+
+    function mobShape() {
+      return closeWithNote()
+        && noBillFields()
+        && poSet();
+    }
+
+    function voOk() {
+      return closeWithNote()
+        && poSet()
+        && hasAmount()
+        && !('proofType' in request.resource.data)
+        && !('dpCollected' in request.resource.data)
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data))
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+        && (
+          request.resource.data.priority == 'P1'
+          || (
+            request.resource.data.clientApprovalRef is string
+            && request.resource.data.clientApprovalRef.size() > 0
+            && request.resource.data.clientApprovalRef.size() < 300
+          )
+        );
+    }
+
+    function supplyOk() {
+      return poSet()
+        && hasAmount()
+        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT', 'SIGNED_SO_PO']
+        && (request.resource.data.columnId != 'DONE' || hasBilling())
+        && !('dpCollected' in request.resource.data)
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data))
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
+    }
+
+    function p1Ok() {
+      return poLoose()
+        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT', 'SIGNED_SO_PO']
+        && (
+          request.resource.data.columnId != 'DONE'
+          && (!('amount' in request.resource.data) || hasAmount())
+          || request.resource.data.columnId == 'DONE' && hasAmount() && hasBilling()
+        )
+        && !('dpCollected' in request.resource.data)
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data));
+    }
+
+    function progressOk() {
+      return poSet()
+        && hasAmount()
+        && request.resource.data.proofType in ['COCA', 'SIGNED_DR', 'SIGNED_SERVICE_REPORT', 'SIGNED_SO_PO']
+        && (request.resource.data.columnId != 'DONE' || hasBilling())
+        && (!('retention' in request.resource.data) || request.resource.data.retention is bool)
+        && (
+          !('dpRecouped' in request.resource.data)
+          || (
+            request.resource.data.dpRecouped is number
+            && request.resource.data.dpRecouped >= 0
+          )
+        )
+        && !('dpCollected' in request.resource.data);
+    }
+
+    function downpaymentOk() {
+      return poSet()
+        && hasAmount()
+        && request.resource.data.proofType == 'SIGNED_SO_PO'
+        && (
+          request.resource.data.columnId != 'DONE'
+          || (
+            hasBilling()
+            && request.resource.data.dpCollected == true
+            && request.resource.data.dpCollectedAt is string
+            && request.resource.data.dpCollectedAt.size() > 8
+          )
+        )
+        && (
+          !('dpCollected' in request.resource.data)
+          || request.resource.data.dpCollected is bool
+        )
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data));
+    }
+
+    function typeBranch(creating) {
+      return request.resource.data.ticketType == 'STEP0' && step0Ok()
+        || request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok()
+        || request.resource.data.ticketType == 'MOBILIZATION' && mobOk(creating)
+        || request.resource.data.ticketType == 'VARIATION_ORDER' && voOk()
+        || request.resource.data.ticketType == 'SUPPLY' && supplyOk()
+        || request.resource.data.ticketType == 'PMS_VISIT' && supplyOk()
+        || request.resource.data.ticketType == 'REPAIR' && supplyOk()
+        || request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok()
+        || request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk()
+        || request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk();
+    }
+
+    function legacyUpdateShape() {
+      return request.resource.data.columnId != 'DONE'
+        || hasBilling()
+        || (
+          resource.data.columnId == 'DONE'
+          && 'legacyCompleted' in request.resource.data
+          && request.resource.data.legacyCompleted == true
+          && !alreadyBilled()
+        )
+        || (
+          resource.data.columnId == 'DONE'
+          && 'legacyCompleted' in resource.data
+          && resource.data.legacyCompleted == true
+          && 'legacyCompleted' in request.resource.data
+          && request.resource.data.legacyCompleted == true
+        );
+    }
+
+    function shapeOnCreate() {
+      return 'ticketType' in request.resource.data && typeBranch(true);
+    }
+
+    function shapeOnUpdate() {
+      return (
+        !('ticketType' in request.resource.data)
+        && !('ticketType' in resource.data)
+        && legacyUpdateShape()
+      ) || (
+        'ticketType' in request.resource.data
+        && (
+          !('ticketType' in resource.data)
+          || request.resource.data.ticketType == resource.data.ticketType
+          || (resource.data.columnId != 'DONE' && request.resource.data.columnId != 'DONE')
+        )
+        && typeBranch(false)
+      );
+    }
+
     function createTicketOk(ticketId) {
-      return canWrite()
+      return writer()
         && request.resource.data.id == ticketId
         && stageOk()
         && titleOk()
@@ -715,19 +955,16 @@ service cloud.firestore {
         && request.resource.data.createdByEmail == authEmail()
         && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
         && request.resource.data.priority in ['P1', 'P2', 'P3']
-        && ticketTypeOkOnCreate()
-        && rev2Ok()
-        && waiverFieldsOkOnCreate()
+        && shapeOnCreate()
         && isTestOkOnCreate()
         && archivedOkOnCreate()
         && intakeGateOnCreate()
         && blockedOkOnCreate()
-        && stage5OnCreate()
         && legacyOkOnCreate();
     }
 
     function updateTicketOk(ticketId) {
-      return canWrite()
+      return writer()
         && request.resource.data.id == ticketId
         && (!('id' in resource.data) || resource.data.id == ticketId)
         && stageOk()
@@ -739,20 +976,17 @@ service cloud.firestore {
           request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
           || ('coordinator' in resource.data && request.resource.data.coordinator == resource.data.coordinator)
         )
-        && ticketTypeOkOnUpdate()
-        && rev2Ok()
-        && waiverFieldsOkOnUpdate()
+        && shapeOnUpdate()
         && isTestOkOnUpdate()
         && archivedOkOnUpdate()
         && intakeGateOnUpdate()
         && blockedOkOnUpdate()
-        && stage5OnUpdate()
         && legacyOkOnUpdate();
     }
 
     function poContractOk(poId) {
       return canWrite()
-        && request.resource.data.keys().hasOnly(['poNumber', 'client', 'contractValue', 'updatedAt', 'updatedBy', 'dpCollectedForSo', 'dpCollectedAt', 'dpCollectedTicketId'])
+        && request.resource.data.keys().hasOnly(['poNumber', 'client', 'contractValue', 'updatedAt', 'updatedBy', 'dpCollectedForSo', 'dpCollectedAt', 'dpCollectedTicketId', 'creditHoldForSo'])
         && request.resource.data.poNumber is string
         && request.resource.data.poNumber.size() > 0
         && request.resource.data.poNumber.size() < 100
@@ -773,25 +1007,58 @@ service cloud.firestore {
           )
         )
         && (
-          !('dpCollectedForSo' in request.resource.data)
-          || (
-            request.resource.data.dpCollectedForSo is bool
-            && (
-              request.resource.data.dpCollectedForSo == false
-              || (
-                request.resource.data.dpCollectedAt is string
-                && request.resource.data.dpCollectedAt.size() > 8
-                && request.resource.data.dpCollectedTicketId is string
-                && request.resource.data.dpCollectedTicketId.size() > 0
-                && request.resource.data.dpCollectedTicketId.size() < 80
-              )
-            )
-          )
+          !('creditHoldForSo' in request.resource.data)
+          || request.resource.data.creditHoldForSo is bool
         )
         && request.resource.data.updatedAt is string
         && request.resource.data.updatedAt.size() > 10
         && request.resource.data.updatedAt.size() < 40
         && request.resource.data.updatedBy == authEmail();
+    }
+
+    function dpTicketPath() {
+      return /databases/$(database)/documents/artifacts/mcps-bizops-hub/public/data/tickets/$(request.resource.data.dpCollectedTicketId);
+    }
+
+    // A coordinator cannot flip the collected flag on their own. It sticks
+    // only when the named downpayment ticket is already collected for this SO.
+    function dpTicketProves() {
+      return request.resource.data.dpCollectedForSo == true
+        && request.resource.data.dpCollectedTicketId is string
+        && request.resource.data.dpCollectedTicketId.size() > 3
+        && request.resource.data.dpCollectedTicketId.size() < 80
+        && request.resource.data.dpCollectedAt is string
+        && request.resource.data.dpCollectedAt.size() > 8
+        && exists(dpTicketPath())
+        && get(dpTicketPath()).data.ticketType == 'DOWNPAYMENT'
+        && get(dpTicketPath()).data.dpCollected == true
+        && get(dpTicketPath()).data.poNumber == request.resource.data.poNumber
+        && (!('archived' in get(dpTicketPath()).data) || get(dpTicketPath()).data.archived != true);
+    }
+
+    function dpFlagOnCreate() {
+      return !('dpCollectedForSo' in request.resource.data)
+        || request.resource.data.dpCollectedForSo == false
+        || dpTicketProves();
+    }
+
+    function dpFlagOnUpdate() {
+      return !('dpCollectedForSo' in request.resource.data)
+        || request.resource.data.dpCollectedForSo != true
+        || (
+          'dpCollectedForSo' in resource.data
+          && resource.data.dpCollectedForSo == true
+          && request.resource.data.dpCollectedTicketId == resource.data.dpCollectedTicketId
+        )
+        || dpTicketProves();
+    }
+
+    function holdClearOnUpdate() {
+      return !('creditHoldForSo' in request.resource.data)
+        || request.resource.data.creditHoldForSo == true
+        || !('creditHoldForSo' in resource.data)
+        || resource.data.creditHoldForSo != true
+        || isAdmin();
     }
 
     match /artifacts/mcps-bizops-hub/public/data/meta/bootstrap {
@@ -814,7 +1081,9 @@ service cloud.firestore {
     }
 
     match /artifacts/mcps-bizops-hub/public/data/allowlist/{emailId} {
-      allow get: if signedIn() && (emailId == authEmail() || isAdmin());
+      // Own row only. Do not get() the allowlist from this rule: that recurses
+      // until the expression limit. Admins list the staff screen with allow list.
+      allow get: if signedIn() && emailId == authEmail();
       // Any admin can list the staff list (the Staff screen shows it to admins).
       // Coordinators and viewers cannot.
       // isAdmin() looks up bootstrap and allowlist/{the caller's own email}.
@@ -835,17 +1104,190 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function commonCreate(ticketId) {
+      return writer()
+        && request.resource.data.id == ticketId
+        && stageOk()
+        && titleOk()
+        && actorOk()
+        && request.resource.data.createdByEmail == authEmail()
+        && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+        && request.resource.data.priority in ['P1', 'P2', 'P3']
+        && (!('isTest' in request.resource.data) || request.resource.data.isTest is bool)
+        && (!('archived' in request.resource.data) || request.resource.data.archived == false)
+        && intakeGateOnCreate()
+        && (request.resource.data.columnId != 'BLOCKED' || hasBlockerFields())
+        && (!('legacyCompleted' in request.resource.data) || request.resource.data.legacyCompleted == false);
+    }
+
+    function archiveOk() {
+      return (
+          (!('archived' in request.resource.data) || request.resource.data.archived != true)
+          && (!('archived' in resource.data) || resource.data.archived != true)
+        )
+        || (
+          request.resource.data.archived == true
+          && 'isTest' in resource.data
+          && resource.data.isTest == true
+          && request.resource.data.isTest == true
+          && request.resource.data.archivedBy == authEmail()
+          && request.resource.data.archivedAt is string
+          && request.resource.data.archivedAt.size() > 10
+          && allowAdmin()
+        );
+    }
+
+    function commonUpdate(ticketId) {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
+        && request.resource.data.id == ticketId
+        && (!('id' in resource.data) || resource.data.id == ticketId)
+        && request.resource.data.columnId in ['INTAKE', 'RETURNED', 'QUEUED', 'IN_PROGRESS', 'BLOCKED', 'DONE']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() < 300
+        && request.resource.data.updatedByEmail == authEmail()
+        && request.resource.data.updatedByName is string
+        && request.resource.data.updatedByName.size() > 0
+        && (!('createdByEmail' in resource.data) || request.resource.data.createdByEmail == resource.data.createdByEmail)
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+        && (
+          (
+            !('isTest' in resource.data)
+            && (!('isTest' in request.resource.data) || request.resource.data.isTest == false)
+          )
+          || ('isTest' in resource.data && request.resource.data.isTest == resource.data.isTest)
+        )
+        && (
+          !('ticketType' in resource.data)
+          || !('ticketType' in request.resource.data)
+          || resource.data.ticketType == request.resource.data.ticketType
+          || (resource.data.columnId != 'DONE' && request.resource.data.columnId != 'DONE')
+        )
+        && archiveOk()
+        && intakeGateOnUpdate()
+        && (
+          request.resource.data.columnId != 'BLOCKED'
+          || hasBlockerFields()
+          || (resource.data.columnId == 'BLOCKED' && !('blockingParty' in resource.data))
+        );
+    }
+
+    // One create rule and one update rule. The type test is first, so a
+    // Step 0 close does not evaluate the mobilization get() or the admin read.
     match /artifacts/mcps-bizops-hub/public/data/tickets/{ticketId} {
-      allow read: if canRead();
-      allow create: if createTicketOk(ticketId);
-      allow update: if updateTicketOk(ticketId);
+      allow read: if signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator', 'viewer'];
+      allow create: if commonCreate(ticketId) && (
+        ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'VARIATION_ORDER' && voOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'SUPPLY' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PMS_VISIT' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'REPAIR' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
+      );
+      allow create: if request.resource.data.ticketType == 'MOBILIZATION'
+        && pastQueue()
+        && request.resource.data.createdByEmail == authEmail()
+        && request.resource.data.updatedByEmail == authEmail()
+        && poSet()
+        && !('amount' in request.resource.data)
+        && !('proofType' in request.resource.data)
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
+        && soCollectedClean();
+      allow create: if request.resource.data.ticketType == 'MOBILIZATION'
+        && pastQueue()
+        && 'dpWaived' in request.resource.data
+        && request.resource.data.dpWaived == true
+        && request.resource.data.createdByEmail == authEmail()
+        && request.resource.data.updatedByEmail == authEmail()
+        && request.resource.data.dpWaiverReason is string
+        && request.resource.data.dpWaiverReason.size() > 0
+        && request.resource.data.dpWaiverReason.size() < 500
+        && request.resource.data.dpWaivedBy == authEmail()
+        && request.resource.data.dpWaivedAt is string
+        && request.resource.data.dpWaivedAt.size() > 10
+        && poSet()
+        && !('amount' in request.resource.data)
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'admin'
+        && !holdOnThisTicket()
+        && (
+          !('poDocId' in request.resource.data)
+          || !exists(soPath())
+          || !('creditHoldForSo' in get(soPath()).data)
+          || get(soPath()).data.creditHoldForSo != true
+        );
+      allow update: if commonUpdate(ticketId) && (
+        (
+          !('ticketType' in request.resource.data)
+          && !('ticketType' in resource.data)
+          && legacyUpdateShape()
+        )
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'VARIATION_ORDER' && voOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'SUPPLY' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PMS_VISIT' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'REPAIR' && supplyOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && resource.data.columnId == 'IN_PROGRESS' && mobShape())
+      );
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
+        && pastQueue()
+        && resource.data.columnId != 'IN_PROGRESS'
+        && request.resource.data.updatedByEmail == authEmail()
+        && closeWithNote()
+        && poSet()
+        && !('amount' in request.resource.data)
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
+        && soCollectedClean();
+      allow update: if request.resource.data.ticketType == 'MOBILIZATION'
+        && pastQueue()
+        && resource.data.columnId != 'IN_PROGRESS'
+        && 'dpWaived' in request.resource.data
+        && request.resource.data.dpWaived == true
+        && request.resource.data.updatedByEmail == authEmail()
+        && request.resource.data.dpWaiverReason is string
+        && request.resource.data.dpWaiverReason.size() > 0
+        && request.resource.data.dpWaiverReason.size() < 500
+        && request.resource.data.dpWaivedBy == authEmail()
+        && request.resource.data.dpWaivedAt is string
+        && request.resource.data.dpWaivedAt.size() > 10
+        && closeWithNote()
+        && poSet()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'admin'
+        && !holdOnThisTicket()
+        && (
+          !('poDocId' in request.resource.data)
+          || !exists(soPath())
+          || !('creditHoldForSo' in get(soPath()).data)
+          || get(soPath()).data.creditHoldForSo != true
+        );
       allow delete: if isAdmin();
     }
 
     match /artifacts/mcps-bizops-hub/public/data/pos/{poId} {
-      allow read: if canRead();
-      allow create: if poContractOk(poId);
+      allow read: if signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator', 'viewer'];
+      allow create: if poContractOk(poId) && dpFlagOnCreate();
       allow update: if poContractOk(poId)
+        && dpFlagOnUpdate()
+        && holdClearOnUpdate()
         && request.resource.data.poNumber == resource.data.poNumber;
       allow delete: if isAdmin();
     }

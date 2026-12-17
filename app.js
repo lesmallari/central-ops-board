@@ -16,7 +16,7 @@ import {
   TICKET_TYPES, PROOF_TYPES, PROOF_LABELS, ticketTypeMeta, proofLabel, normalizePoNumber,
   poDocId, formatPeso, isValidAmount, needsMdReview, voApprovalWarning, summarizePurchaseOrders,
   disallowedFieldKeys, sampleTicketDrafts, SAMPLE_PO, SAMPLE_CONTRACT_VALUE, P1_PO_PLACEHOLDER,
-  slaStatus, isPendingSo, SO_PENDING, isPreAward
+  slaStatus, isPendingSo, SO_PENDING, isPreAward, creditHoldTicked
 } from "./sop.js";
 
 const USE_EMULATOR = new URLSearchParams(location.search).get("emulator") === "1";
@@ -592,19 +592,24 @@ async function allocateBizId() {
   });
 }
 
-async function syncDpFlag(ticket) {
-  if (!ticket || ticket.ticketType !== "DOWNPAYMENT" || ticket.dpCollected !== true || !ticket.id) return;
+async function syncSoFlags(ticket) {
+  if (!ticket?.id) return;
   const id = poDocId(ticket.poNumber);
   if (!id) return;
-  await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "pos", id), {
+  const patch = {
     poNumber: normalizePoNumber(ticket.poNumber),
     client: ticket.client || "",
-    dpCollectedForSo: true,
-    dpCollectedAt: ticket.dpCollectedAt || new Date().toISOString(),
-    dpCollectedTicketId: ticket.id,
     updatedAt: new Date().toISOString(),
     updatedBy: actor().email
-  }, { merge: true });
+  };
+  if (ticket.ticketType === "DOWNPAYMENT" && ticket.dpCollected === true) {
+    patch.dpCollectedForSo = true;
+    patch.dpCollectedAt = ticket.dpCollectedAt || patch.updatedAt;
+    patch.dpCollectedTicketId = ticket.id;
+  }
+  if (creditHoldTicked(ticket)) patch.creditHoldForSo = true;
+  if (!patch.dpCollectedForSo && !patch.creditHoldForSo) return;
+  await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "pos", id), patch, { merge: true });
 }
 
 async function persistTicket(before, draft) {
@@ -637,7 +642,7 @@ async function persistTicket(before, draft) {
     next.history = [{ at: now, byEmail: who.email, byName: who.name, summary: "Created the ticket" }];
     for (const key of disallowedFieldKeys(next)) delete next[key];
     await setDoc(ticketRef(id), cleanDoc(next));
-    await syncDpFlag(next);
+    await syncSoFlags(next);
     return { ok: true, id, skipped: [] };
   }
 
@@ -678,7 +683,7 @@ async function persistTicket(before, draft) {
     tx.update(ref, cleanDoc(patch));
     return skippedKeys;
   });
-  await syncDpFlag(next);
+  await syncSoFlags(next);
   return { ok: true, id: before.id, skipped };
 }
 
@@ -913,9 +918,9 @@ function rev2ChipRow(ticket) {
   const archivedBadge = ticket.archived === true
     ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600">Archived</span>`
     : "";
-  const sla = ticket.columnId === "BLOCKED" ? null : slaStatus(ticket);
+  const sla = slaStatus(ticket);
   const slaBadge = sla && sla.label
-    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${sla.state === "breached" ? "bg-red-600 text-white" : "bg-amber-500/25 text-amber-100 border border-amber-400/50"}">${escapeHtml(sla.label)}</span>`
+    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${sla.state === "paused" ? "bg-slate-700/80 text-slate-300 border border-slate-500" : sla.state === "breached" ? "bg-red-600 text-white" : "bg-amber-500/25 text-amber-100 border border-amber-400/50"}">${escapeHtml(sla.label)}</span>`
     : "";
   return `<div class="flex flex-wrap items-center gap-1">${poChipHtml(ticket)}${typeChipHtml(ticket)}${testBadge}${archivedBadge}${retention}${review}${voDue}${slaBadge}</div>${amount ? `<div class="mt-1">${amount}</div>` : ""}`;
 }
@@ -938,7 +943,7 @@ function renderCardHTML(t) {
   const missing = t.columnId === "RETURNED" && Array.isArray(t.missingItems) ? t.missingItems : [];
   return `
     <article draggable="${allowDrag() ? "true" : "false"}" data-ticket-card="${escapeHtml(t.id)}"
-      class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} border-l-[3px] ${prioBorder} ${(() => { const sla = t.columnId === "BLOCKED" ? null : slaStatus(t); return sla?.state === "breached" ? "ring-1 ring-red-500" : sla?.state === "due" ? "ring-1 ring-amber-400" : ""; })()} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
+      class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} border-l-[3px] ${prioBorder} ${(() => { const sla = slaStatus(t); return sla?.state === "breached" ? "ring-1 ring-red-500" : sla?.state === "due" ? "ring-1 ring-amber-400" : sla?.state === "paused" ? "ring-1 ring-slate-500" : ""; })()} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[10px] font-mono text-slate-400">${escapeHtml(t.id)}</span>
         <div class="flex items-center gap-1">

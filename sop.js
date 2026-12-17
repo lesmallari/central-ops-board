@@ -262,6 +262,15 @@ export function downpaymentCollected(poNumber, tickets) {
     && normalizePoNumber(row.poNumber) === po);
 }
 
+const PAST_STAGE_2 = new Set(["IN_PROGRESS", "BLOCKED", "DONE"]);
+
+export function needsMobilizationUnlock(ticket, target) {
+  if (ticket?.ticketType !== "MOBILIZATION") return false;
+  if (!PAST_STAGE_2.has(target)) return false;
+  if (ticket.columnId === "IN_PROGRESS") return false;
+  return true;
+}
+
 export function mobilizationDpMissing(ticket, tickets = []) {
   if (ticket?.ticketType !== "MOBILIZATION") return [];
   if (downpaymentCollected(ticket.poNumber, tickets)) return [];
@@ -355,6 +364,7 @@ export function typeIssues(draft, options = {}) {
 
   if (type === "DOWNPAYMENT") {
     if (draft.proofType && draft.proofType !== "SIGNED_SO_PO") missing.push("Downpayment proof must be Signed SO / PO");
+    if ((options.closing || draft.columnId === "DONE") && draft.dpCollected !== true) missing.push("Downpayment collected");
     if (draft.dpCollected === true && !clean(draft.dpCollectedAt)) missing.push("Date downpayment was collected");
     else if (draft.dpCollected !== undefined && draft.dpCollected !== null && typeof draft.dpCollected !== "boolean") {
       missing.push("Downpayment collected");
@@ -447,7 +457,7 @@ export function canMove(ticket, target, context = {}) {
   }
   if (target === "BLOCKED") missing.push(...blockedMissing(ticket));
   if (target === "DONE") missing.push(...stage5Missing(ticket));
-  if (ticket.ticketType === "MOBILIZATION" && target === "IN_PROGRESS") {
+  if (needsMobilizationUnlock(ticket, target)) {
     missing.push(...mobilizationDpMissing(ticket, context.tickets || []));
   }
 
@@ -458,8 +468,8 @@ export function canMove(ticket, target, context = {}) {
   const intakeBlocked = fromIntake && WORKING.has(target) && !isP1Emergency(ticket) && intakeMissing(ticket).length > 0;
   if (intakeBlocked) hint = INTAKE_HINT;
   else if (target === "BLOCKED" && blockedMissing(ticket).length) hint = BLOCKED_HINT;
-  else if (target === "IN_PROGRESS" && ticket.ticketType === "MOBILIZATION" && mobilizationDpMissing(ticket, context.tickets || []).length) {
-    hint = "Mobilization stays in Stage 2 until downpayment is collected for this SO Number, or the Managing Director records a waiver. A waiver is blocked while Credit Hold Flag (overdue clients) is ticked.";
+  else if (needsMobilizationUnlock(ticket, target) && mobilizationDpMissing(ticket, context.tickets || []).length) {
+    hint = "Mobilization cannot leave Stage 2, including a jump to Stage 5, until downpayment is collected for this SO Number or the Managing Director records a waiver. A credit hold blocks both.";
   }
   else if (target === "DONE" && stage5Missing(ticket).length) hint = stage5Hint(ticket);
   else if (typeIssues(ticket, { creating: false, closing: target === "DONE" }).length) hint = "Check the ticket type, SO Number, and amount before moving it.";
@@ -654,23 +664,30 @@ function clockElapsed(ticket, startMs, endMs) {
 
 /**
  * SLA runs from Stage 2 entry until Stage 3 entry, and pauses for all of Stage 4.
+ * While Blocked the badge stays, frozen at the percent reached when the block started.
  * Legacy Stage 2 tickets with no acceptedAt use updatedAt or createdAt and are marked estimated.
- * Returns null when the clock is not running (not in Stage 2, or Blocked — Blocked keeps the 48h flag).
  */
 export function slaStatus(ticket, now = Date.now()) {
-  if (!ticket || ticket.archived === true || ticket.columnId !== "QUEUED") return null;
+  if (!ticket || ticket.archived === true) return null;
+  if (ticket.columnId !== "QUEUED" && ticket.columnId !== "BLOCKED") return null;
   const target = SLA_TARGETS_MS[ticket.priority];
   if (!target) return null;
   const estimated = !ticket.acceptedAt;
   const startIso = ticket.acceptedAt || ticket.updatedAt || ticket.createdAt;
   const start = Date.parse(startIso || "");
   if (!Number.isFinite(start)) return null;
-  const elapsed = Math.max(0, clockElapsed(ticket, start, now) - (Number(ticket.slaPausedMs) || 0));
+  const blockedAt = Date.parse(ticket.blockedAt || "");
+  const end = ticket.columnId === "BLOCKED" && Number.isFinite(blockedAt) ? blockedAt : now;
+  const elapsed = Math.max(0, clockElapsed(ticket, start, end) - (Number(ticket.slaPausedMs) || 0));
   const ratio = elapsed / target;
+  const pct = Math.round(ratio * 100);
+  const est = estimated ? " (est.)" : "";
+  if (ticket.columnId === "BLOCKED") {
+    return { state: "paused", estimated, elapsed, target, ratio, label: `SLA paused · ${pct}%${est}` };
+  }
   let state = "ok";
   if (ratio >= 1) state = "breached";
   else if (ratio >= 0.75) state = "due";
-  const est = estimated ? " (est.)" : "";
   let label = "";
   if (state === "breached") label = `SLA breached${est}`;
   else if (state === "due" && ticket.priority === "P3") label = `Due soon · 2 business days+${est}`;
@@ -732,7 +749,7 @@ export const MUTABLE_KEYS = [
   "unblockBy", "blockedAt", "missingItems", "emergencyApprover", "emergencyApprovedAt",
   "cocaReceived", "cocaReceivedAt", "rfbSubmitted", "rfbSubmittedAt",
   "intakeSatisfied", "legacyCompleted", "migratedFrom", "rev1Migrated",
-  "ticketType", "poNumber", "amount", "proofType", "completionNote",
+  "ticketType", "poNumber", "poDocId", "amount", "proofType", "completionNote",
   "clientApprovalRef", "retention", "quoteNo", "dpCollected", "dpCollectedAt",
   "dpRecouped", "dpWaived", "dpWaiverReason", "dpWaivedBy", "dpWaivedAt",
   "acceptedAt", "dispatchedAt", "slaPausedMs", "isTest", "archived", "archivedAt", "archivedBy"

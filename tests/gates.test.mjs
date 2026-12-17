@@ -524,6 +524,10 @@ test("mobilization cannot enter stage 3 without collected downpayment or an MD w
   assert.equal(canMove(waived, "IN_PROGRESS", { tickets: [] }).ok, true);
   const archivedDp = { ...dp, archived: true };
   assert.equal(canMove(mob, "IN_PROGRESS", { tickets: [archivedDp] }).ok, false);
+  assert.equal(canMove(mob, "DONE").ok, false);
+  assert.equal(canMove({ ...mob, columnId: "BLOCKED" }, "DONE").ok, false);
+  assert.equal(canMove({ ...mob, columnId: "IN_PROGRESS", completionNote: "Crew finished" }, "DONE").ok, true);
+  assert.equal(canMove({ ...mob, completionNote: "Crew finished" }, "DONE", { tickets: [dp] }).ok, true);
 });
 
 test("SLA clock pauses business days and marks legacy stage 2 as estimated", () => {
@@ -572,7 +576,14 @@ test("SLA clock pauses business days and marks legacy stage 2 as estimated", () 
   }, monday + (3 * 24 * 60 * 60 * 1000));
   assert.equal(p3Late.state, "breached");
 
-  assert.equal(slaStatus({ columnId: "BLOCKED", priority: "P1", acceptedAt: new Date(monday).toISOString() }, monday + 5 * 3600000), null);
+  const paused = slaStatus({
+    columnId: "BLOCKED",
+    priority: "P1",
+    acceptedAt: new Date(monday).toISOString(),
+    blockedAt: new Date(monday + 2 * 60 * 60 * 1000).toISOString()
+  }, monday + 5 * 3600000);
+  assert.equal(paused.state, "paused");
+  assert.match(paused.label, /SLA paused · 50%/);
   assert.equal(slaStatus({ columnId: "IN_PROGRESS", priority: "P1", acceptedAt: new Date(monday).toISOString(), dispatchedAt: new Date(monday).toISOString() }, monday + 5 * 3600000), null);
   const estimated = slaStatus({
     columnId: "QUEUED",
