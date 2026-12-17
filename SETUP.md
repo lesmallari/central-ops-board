@@ -228,7 +228,7 @@ One job is rarely one ticket. A purchase order can have a supply delivery, a mob
 
 The label on the board is now **SO Number** (sales order). The stored field is still `poNumber`, and contract values still live under `pos/`, so tickets already in Firestore do not move.
 
-**Pre-award.** Step 0 and Costing / BOQ do not have an SO yet. Quote No. is required, the amount is not, and the intake list is only Scope Brief / BOQ plus the source email, priority, and owner. Signed agreements, commercial terms, client contacts, and the capacity check are not asked before a quote exists. Both types close with a completion note.
+**Pre-award.** Step 0 and Costing / BOQ do not have an SO yet. Quote No. is required on a new ticket, and again if the type is changed to one of these. An older ticket of that type that has no quote can still be edited and closed; the form shows Quote No. missing and does not block the save. The amount is not used, and the intake list is only Scope Brief / BOQ plus the source email, priority, and owner. Signed agreements, commercial terms, client contacts, and the capacity check are not asked before a quote exists. Both types close with a completion note.
 
 **Amount (VAT-inclusive, ₱).** Every billable type carries an amount: supply, downpayment, progress billing, PMS, repair, and P1. P1 may wait until Stage 5. Variation orders still carry an amount because they change the contract, but they are not themselves the invoice. Step 0, costing, and mobilization do not.
 

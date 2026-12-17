@@ -356,8 +356,15 @@ export function typeIssues(draft, options = {}) {
   }
 
   if (meta.quoteRequired) {
-    if (!clean(draft.quoteNo)) missing.push("Quote No.");
-    else if (clean(draft.quoteNo).length >= 80) missing.push("Quote No. is too long");
+    const previous = options.previous;
+    const legacy = !options.creating && !clean(draft.quoteNo) && (
+      previous
+        ? previous.ticketType === type && !clean(previous.quoteNo)
+        : true
+    );
+    if (!clean(draft.quoteNo)) {
+      if (!legacy) missing.push("Quote No.");
+    } else if (clean(draft.quoteNo).length >= 80) missing.push("Quote No. is too long");
   } else if (clean(draft.quoteNo).length >= 80) {
     missing.push("Quote No. is too long");
   }
@@ -446,7 +453,7 @@ export function canMove(ticket, target, context = {}) {
   if (target === "RETURNED") return { ok: true, missing: [], hint: "" };
 
   const missing = [];
-  missing.push(...typeIssues(ticket, { creating: false, closing: target === "DONE" }));
+  missing.push(...typeIssues(ticket, { creating: false, previous: context.previous, closing: target === "DONE" }));
   const fromIntake = INTAKE_SIDE.has(ticket.columnId) || !ticket.columnId;
   if (fromIntake && WORKING.has(target) && !isP1Emergency(ticket)) {
     missing.push(...intakeMissing(ticket));
@@ -477,15 +484,24 @@ export function canMove(ticket, target, context = {}) {
 }
 
 /** Save from the edit form: new tickets may sit in Intake incomplete. */
+function legacyQuoteHint(previous, draft) {
+  const meta = ticketTypeMeta(draft?.ticketType);
+  if (!previous || !meta?.quoteRequired) return "";
+  if (previous.ticketType !== draft.ticketType) return "";
+  if (clean(previous.quoteNo) || clean(draft.quoteNo)) return "";
+  return "Quote No. missing";
+}
+
 export function validateDraft(previous, draft, context = {}) {
   if (!clean(draft?.title)) {
     return { ok: false, missing: ["Request title"], hint: "A request needs a title." };
   }
-  const issues = typeIssues(draft, { creating: !previous, closing: draft?.columnId === "DONE" });
+  const quoteHint = legacyQuoteHint(previous, draft);
+  const issues = typeIssues(draft, { creating: !previous, previous, closing: draft?.columnId === "DONE" });
   if (issues.length) {
     return { ok: false, missing: issues, hint: "Check the ticket type, SO Number, and amount." };
   }
-  if (!previous && draft.columnId === "INTAKE") return { ok: true, missing: [], hint: "" };
+  if (!previous && draft.columnId === "INTAKE") return { ok: true, missing: [], hint: quoteHint };
   if (previous && previous.columnId === draft.columnId) {
     if (draft.columnId === "BLOCKED") {
       const missing = blockedMissing(draft);
@@ -495,11 +511,13 @@ export function validateDraft(previous, draft, context = {}) {
       const missing = stage5Missing(draft);
       if (missing.length) return { ok: false, missing, hint: stage5Hint(draft) };
     }
-    return { ok: true, missing: [], hint: "" };
+    return { ok: true, missing: [], hint: quoteHint };
   }
   // Gates apply to the fields being saved, from the stage the ticket is in now.
   const origin = previous ? previous.columnId : "INTAKE";
-  return canMove({ ...draft, columnId: origin }, draft.columnId, context);
+  const move = canMove({ ...draft, columnId: origin }, draft.columnId, { ...context, previous });
+  if (move.ok && quoteHint) return { ...move, hint: quoteHint };
+  return move;
 }
 
 export function returnedItems(ticket) {

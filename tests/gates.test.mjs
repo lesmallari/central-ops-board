@@ -244,6 +244,15 @@ test("creating a ticket requires a type, and a PO except for step 0 and P1", () 
   }));
   assert.equal(supply.ok, false);
   assert.ok(supply.missing.includes("SO Number"));
+  const legacy = ticket({ ticketType: "STEP0", poNumber: "", columnId: "IN_PROGRESS" });
+  const edited = validateDraft(legacy, { ...legacy, title: "Edited legacy" });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.hint, "Quote No. missing");
+  const closed = validateDraft(legacy, { ...legacy, columnId: "DONE", completionNote: "Closed without a quote" });
+  assert.equal(closed.ok, true);
+  const created = validateDraft(null, ticket({ ticketType: "STEP0", poNumber: "", columnId: "INTAKE" }));
+  assert.equal(created.ok, false);
+  assert.ok(created.missing.includes("Quote No."));
 });
 
 test("progress billing and variation orders require a VAT-inclusive amount; other types reject one", () => {

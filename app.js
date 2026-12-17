@@ -1321,9 +1321,14 @@ function readForm() {
 function refreshFormHint() {
   const gate = validateDraft(editingBaseline, readForm(), { tickets });
   const box = $("form-gate-hint");
-  if (gate.ok) {
+  if (gate.ok && !gate.hint) {
     box.classList.add("hidden");
     box.textContent = "";
+    return;
+  }
+  if (gate.ok) {
+    box.textContent = gate.hint;
+    box.classList.remove("hidden");
     return;
   }
   showFormGate(gate);
@@ -1438,6 +1443,7 @@ function openTicketModal(ticketId = null, presetStage = null) {
   }
   syncStageSections();
   renderFormChecklist();
+  refreshFormHint();
   $("ticket-modal").classList.remove("hidden");
   $("form-title").focus();
 }

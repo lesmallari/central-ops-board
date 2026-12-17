@@ -1096,3 +1096,125 @@ test("admin waiver with poDocId, and coordinators cannot retarget or retype a mo
     ...stamp
   }));
 });
+
+test("viewers cannot advance a waived mobilization, and legacy step 0 can omit a quote", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/view@mcps.test`), {
+    email: "view@mcps.test",
+    role: "viewer",
+    displayName: "Viewer"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const viewer = dbFor("view-uid", "view@mcps.test");
+  const stranger = dbFor("stranger-uid", "stranger@mcps.test");
+  const who = {
+    createdByEmail: "sc1@mcps.test",
+    createdByName: "SC1",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1"
+  };
+  const waiver = {
+    dpWaived: true,
+    dpWaiverReason: "Managing Director approved",
+    dpWaivedBy: "les.mallari@gmail.com",
+    dpWaivedAt: "2026-12-17T07:00:00.000Z"
+  };
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-WAV-ROLE`), ticket({
+    id: "BIZ-WAV-ROLE",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-ROLE",
+    poDocId: "SO-ROLE",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    ...who
+  })));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-WAV-ROLE`), {
+    ...waiver,
+    ...touch()
+  }));
+  await assertFails(updateDoc(doc(viewer, `${TICKETS}/BIZ-WAV-ROLE`), {
+    columnId: "IN_PROGRESS",
+    title: "Viewer edit",
+    checklist: [{ label: "Viewer", done: true }],
+    updatedByEmail: "view@mcps.test",
+    updatedByName: "Viewer",
+    updatedAt: "2026-12-17T07:10:00.000Z"
+  }));
+  await assertFails(updateDoc(doc(viewer, `${TICKETS}/BIZ-WAV-ROLE`), {
+    columnId: "DONE",
+    completionNote: "Viewer closed it",
+    title: "Viewer edit",
+    updatedByEmail: "view@mcps.test",
+    updatedByName: "Viewer",
+    updatedAt: "2026-12-17T07:20:00.000Z"
+  }));
+  await assertFails(updateDoc(doc(stranger, `${TICKETS}/BIZ-WAV-ROLE`), {
+    columnId: "IN_PROGRESS",
+    title: "Stranger edit",
+    checklist: [{ label: "Stranger", done: true }],
+    updatedByEmail: "stranger@mcps.test",
+    updatedByName: "Stranger",
+    updatedAt: "2026-12-17T07:30:00.000Z"
+  }));
+
+  const bareWaiver = ticket({
+    id: "BIZ-WAV-NOTITLE",
+    ticketType: "MOBILIZATION",
+    poNumber: "SO-ROLE",
+    poDocId: "SO-ROLE",
+    columnId: "IN_PROGRESS",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true,
+    coordinator: "SC1",
+    ...waiver
+  });
+  delete bareWaiver.title;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WAV-NOTITLE`), bareWaiver));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `${TICKETS}/BIZ-1002`), {
+      id: "BIZ-1002",
+      title: "Legacy step 0",
+      ticketType: "STEP0",
+      columnId: "IN_PROGRESS",
+      coordinator: "SC1",
+      priority: "P2",
+      poNumber: "",
+      createdByEmail: "les.mallari@gmail.com",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedByEmail: "les.mallari@gmail.com",
+      updatedByName: "Managing Director",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    });
+  });
+  await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/BIZ-1002`), {
+    title: "Legacy step 0 edited",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-17T08:00:00.000Z"
+  }));
+  await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/BIZ-1002`), {
+    columnId: "DONE",
+    completionNote: "Closed without a quote number",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-17T08:10:00.000Z"
+  }));
+
+  const newStep = ticket({
+    id: "BIZ-NOQUOTE",
+    ticketType: "STEP0",
+    poNumber: "",
+    columnId: "INTAKE",
+    ...who
+  });
+  delete newStep.quoteNo;
+  await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-NOQUOTE`), newStep));
+});

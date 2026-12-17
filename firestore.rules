@@ -103,6 +103,20 @@ service cloud.firestore {
       return isAdmin() || isCoordinator();
     }
 
+    // Allowlisted coordinator or admin. This is the role gate on every ticket
+    // write: a viewer or a signed-in person who is not on the staff list stops here.
+    function canEditTickets() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator'];
+    }
+
+    function allowlistedAdmin() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'admin';
+    }
+
     function stageOk() {
       return request.resource.data.columnId in ['INTAKE', 'RETURNED', 'QUEUED', 'IN_PROGRESS', 'BLOCKED', 'DONE'];
     }
@@ -870,6 +884,24 @@ service cloud.firestore {
         && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
     }
 
+    // Quote No. is required when the ticket is created or its type changes.
+    // An older Step 0 or costing ticket that never had one can still be edited.
+    function step0UpdateOk() {
+      return closeWithNote()
+        && noBillFields()
+        && poLoose()
+        && (
+          quoteSet()
+          || (
+            !('quoteNo' in resource.data)
+            && !('quoteNo' in request.resource.data)
+            && 'ticketType' in resource.data
+            && resource.data.ticketType == request.resource.data.ticketType
+          )
+        )
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
+    }
+
     function mobShape() {
       return closeWithNote()
         && noBillFields()
@@ -1165,9 +1197,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    function commonCreate(ticketId) {
-      return writer()
-        && request.resource.data.id == ticketId
+    function createShape(ticketId) {
+      return request.resource.data.id == ticketId
         && stageOk()
         && titleOk()
         && actorOk()
@@ -1179,6 +1210,10 @@ service cloud.firestore {
         && intakeGateOnCreate()
         && (request.resource.data.columnId != 'BLOCKED' || hasBlockerFields())
         && (!('legacyCompleted' in request.resource.data) || request.resource.data.legacyCompleted == false);
+    }
+
+    function commonCreate(ticketId) {
+      return canEditTickets() && createShape(ticketId);
     }
 
     function archiveOk() {
@@ -1199,9 +1234,7 @@ service cloud.firestore {
     }
 
     function commonUpdate(ticketId) {
-      return signedIn()
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
+      return canEditTickets()
         && request.resource.data.id == ticketId
         && (!('id' in resource.data) || resource.data.id == ticketId)
         && request.resource.data.columnId in ['INTAKE', 'RETURNED', 'QUEUED', 'IN_PROGRESS', 'BLOCKED', 'DONE']
@@ -1252,8 +1285,9 @@ service cloud.firestore {
         && 'dpWaived' in request.resource.data
         && request.resource.data.dpWaived == true
         && pastQueue()
-        && isAdmin()
+        && allowlistedAdmin()
         && waiverShape()
+        && createShape(ticketId)
         && poKeyOk()
         && !holdOnThisTicket()
         && posNotOnHold();
@@ -1272,20 +1306,20 @@ service cloud.firestore {
       allow create: if request.resource.data.ticketType == 'MOBILIZATION'
         && pastQueue()
         && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+        && canEditTickets()
         && request.resource.data.createdByEmail == authEmail()
         && request.resource.data.updatedByEmail == authEmail()
         && poSet()
         && !('amount' in request.resource.data)
         && !('proofType' in request.resource.data)
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator']
         && soCollectedClean();
       allow update: if request.resource.data.ticketType == 'MOBILIZATION'
         && 'dpWaived' in request.resource.data
         && request.resource.data.dpWaived == true
         && !pastQueue()
-        && isAdmin()
+        && allowlistedAdmin()
         && waiverShape()
+        && titleOk()
         && poKeyOk()
         && !holdOnThisTicket()
         && posNotOnHold();
@@ -1295,9 +1329,11 @@ service cloud.firestore {
         && 'dpWaived' in resource.data
         && resource.data.dpWaived == true
         && pastQueue()
+        && canEditTickets()
         && request.resource.data.dpWaiverReason == resource.data.dpWaiverReason
         && request.resource.data.dpWaivedBy == resource.data.dpWaivedBy
         && request.resource.data.updatedByEmail == authEmail()
+        && titleOk()
         && poSame()
         && !holdOnThisTicket()
         && posNotOnHold();
@@ -1305,8 +1341,9 @@ service cloud.firestore {
         && 'dpWaived' in request.resource.data
         && request.resource.data.dpWaived == true
         && pastQueue()
-        && isAdmin()
+        && allowlistedAdmin()
         && waiverShape()
+        && titleOk()
         && closeWithNote()
         && poSame()
         && !holdOnThisTicket()
@@ -1315,6 +1352,9 @@ service cloud.firestore {
         && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
         && pastQueue()
         && resource.data.columnId != 'IN_PROGRESS'
+        && canEditTickets()
+        && request.resource.data.updatedByEmail == authEmail()
+        && titleOk()
         && poSame()
         && soCollectedClean();
       allow update: if commonUpdate(ticketId) && (
@@ -1323,8 +1363,8 @@ service cloud.firestore {
           && !('ticketType' in resource.data)
           && legacyUpdateShape()
         )
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0Ok())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0UpdateOk())
+        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0UpdateOk())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'VARIATION_ORDER' && voOk())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'SUPPLY' && supplyOk())
         || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PMS_VISIT' && supplyOk())
