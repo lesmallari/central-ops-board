@@ -919,9 +919,7 @@ function rev2ChipRow(ticket) {
     ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600">Archived</span>`
     : "";
   const sla = slaStatus(ticket);
-  const slaBadge = sla && sla.label
-    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${sla.state === "paused" ? "bg-slate-700/80 text-slate-300 border border-slate-500" : sla.state === "breached" ? "bg-red-600 text-white" : "bg-amber-500/25 text-amber-100 border border-amber-400/50"}">${escapeHtml(sla.label)}</span>`
-    : "";
+  const slaBadge = `<span data-sla-for="${escapeHtml(ticket.id)}" class="${slaBadgeClass(sla)}">${sla && sla.label ? escapeHtml(sla.label) : ""}</span>`;
   return `<div class="flex flex-wrap items-center gap-1">${poChipHtml(ticket)}${typeChipHtml(ticket)}${testBadge}${archivedBadge}${retention}${review}${voDue}${slaBadge}</div>${amount ? `<div class="mt-1">${amount}</div>` : ""}`;
 }
 
@@ -977,10 +975,71 @@ function renderCardHTML(t) {
     </article>`;
 }
 
+function slaBadgeClass(sla) {
+  if (!sla || !sla.label) return "hidden";
+  const tone = sla.state === "paused"
+    ? "bg-slate-700/80 text-slate-300 border border-slate-500"
+    : sla.state === "breached"
+      ? "bg-red-600 text-white"
+      : "bg-amber-500/25 text-amber-100 border border-amber-400/50";
+  return `px-1.5 py-0.5 rounded-md text-[10px] font-bold ${tone}`;
+}
+
+function slaRingTokens(state) {
+  if (state === "breached") return ["ring-1", "ring-red-500"];
+  if (state === "due") return ["ring-1", "ring-amber-400"];
+  if (state === "paused") return ["ring-1", "ring-slate-500"];
+  return [];
+}
+
+function refreshSlaBadges() {
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  document.querySelectorAll("[data-sla-for]").forEach((badge) => {
+    const ticket = byId.get(badge.dataset.slaFor);
+    const sla = ticket ? slaStatus(ticket) : null;
+    badge.textContent = sla && sla.label ? sla.label : "";
+    badge.className = slaBadgeClass(sla);
+    const card = badge.closest("[data-ticket-card]");
+    if (!card) return;
+    card.classList.remove("ring-1", "ring-red-500", "ring-amber-400", "ring-slate-500");
+    for (const token of slaRingTokens(sla && sla.state)) card.classList.add(token);
+  });
+}
+
+function columnScrollers() {
+  return [...document.querySelectorAll("#board-container [data-column-id] > .overflow-y-auto")];
+}
+
+function captureScroll() {
+  return {
+    y: window.scrollY,
+    kanban: $("kanban-view") ? $("kanban-view").scrollTop : 0,
+    list: $("list-view") ? $("list-view").scrollTop : 0,
+    columns: columnScrollers().map((el) => ({
+      id: el.parentElement && el.parentElement.dataset.columnId,
+      top: el.scrollTop
+    }))
+  };
+}
+
+function restoreScroll(saved) {
+  if (!saved) return;
+  window.scrollTo(0, saved.y);
+  const kanban = $("kanban-view");
+  const list = $("list-view");
+  if (kanban) kanban.scrollTop = saved.kanban;
+  if (list) list.scrollTop = saved.list;
+  for (const column of saved.columns) {
+    if (!column.id) continue;
+    const el = document.querySelector(`#board-container [data-column-id="${CSS.escape(column.id)}"] > .overflow-y-auto`);
+    if (el) el.scrollTop = column.top;
+  }
+}
+
 function renderBoard(filtered) {
   const container = $("board-container");
-  container.innerHTML = "";
   const write = canWriteRole();
+  const columns = [];
   COLUMNS.forEach((col) => {
     const colTickets = filtered.filter((t) => t.columnId === col.id);
     const narrow = window.innerWidth < 1400;
@@ -1015,8 +1074,9 @@ function renderBoard(filtered) {
         if (id) moveTicketToStage(id, col.id);
       });
     }
-    container.appendChild(colEl);
+    columns.push(colEl);
   });
+  container.replaceChildren(...columns);
 }
 
 function listCardHTML(t) {
@@ -1093,6 +1153,7 @@ function renderListView(filtered) {
 
 function renderApp() {
   if (!$("search-input")) return;
+  const saved = captureScroll();
   renderStats();
   const filtered = getFilteredTickets();
   renderMobileColumnTabs(filtered);
@@ -1105,6 +1166,8 @@ function renderApp() {
     $("list-view").classList.remove("hidden");
     renderListView(filtered);
   }
+  restoreScroll(saved);
+  requestAnimationFrame(() => restoreScroll(saved));
 }
 
 function showGateModal(ticket, target, gate) {
@@ -2065,9 +2128,19 @@ function bindEvents() {
   $("board-container").addEventListener("change", onStageSelect);
   $("list-view").addEventListener("change", onStageSelect);
   let resizeTimer = null;
+  const LG_BREAKPOINT = 1024;
+  let lastLayoutWidth = window.innerWidth;
+  let lastLg = window.innerWidth >= LG_BREAKPOINT;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (appEntered) renderApp(); }, 150);
+    resizeTimer = setTimeout(() => {
+      const width = window.innerWidth;
+      const lg = width >= LG_BREAKPOINT;
+      if (width === lastLayoutWidth && lg === lastLg) return;
+      lastLayoutWidth = width;
+      lastLg = lg;
+      if (appEntered) renderApp();
+    }, 150);
   });
 
   $("ticket-form").addEventListener("submit", handleTicketSubmit);
@@ -2311,6 +2384,6 @@ function boot() {
 }
 
   setInterval(() => {
-    if (appEntered) renderApp();
+    if (appEntered) refreshSlaBadges();
   }, 60000);
   boot();
