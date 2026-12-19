@@ -115,3 +115,91 @@ textarea {
   min-height: 44px;
   min-width: 44px;
 }
+
+/* ===== MCPS executive header (matches MD Dashboard) ===== */
+.mcps-header {
+  background: linear-gradient(180deg, #1B1B72 0%, #15155c 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 6px 18px rgba(7, 11, 20, 0.35);
+}
+.mcps-accent-strip {
+  height: 3px;
+  background: linear-gradient(90deg, #1B1B72 0%, #3a3aa8 35%, #BE2026 100%);
+}
+.mcps-logo-pill {
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 4px 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(27, 27, 114, 0.08);
+}
+.mcps-logo-img {
+  display: block;
+  height: 36px;
+  width: auto;
+  object-fit: contain;
+}
+.mcps-brand-title { letter-spacing: 0.01em; }
+
+/* Sync pill: never shrink, never wrap, never basis-full (setSync rewrites classes). */
+#btn-sync-status {
+  flex: 0 0 auto !important;
+  flex-basis: auto !important;
+  width: auto !important;
+  max-width: none !important;
+  white-space: nowrap !important;
+  border-radius: 9999px !important;
+}
+#sync-short { display: none; }
+
+/* Switcher polish */
+.mcps-switcher {
+  background: rgba(7, 11, 20, 0.35) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+.mcps-switcher button[aria-selected="true"] {
+  background: #ffffff !important;
+  color: #1B1B72 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 -2px 0 #BE2026;
+}
+.mcps-switcher button[aria-selected="false"] { color: #dbe1ff !important; }
+
+@media (min-width: 768px) {
+  .mcps-header-row { flex-wrap: nowrap !important; }
+  /* Tailwind's flex-1 sets flex-basis:0%, which let the brand group collapse under the switcher. */
+  .mcps-brand-group { flex: 1 0 auto !important; min-width: max-content; }
+  .mcps-switcher { order: 2; flex: 0 0 auto; }
+  #app-controls { order: 3; }
+  .mcps-logo-img { height: 40px; }
+}
+
+@media (max-width: 767px) {
+  .mcps-header-row { flex-wrap: wrap; row-gap: 8px; }
+  .mcps-brand-group { order: 1; flex: 1 1 auto; min-width: 0; gap: 8px; }
+  #app-controls { order: 2; flex: 0 0 auto; margin-left: auto; }
+  .mcps-switcher {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    padding: 4px;
+  }
+  .mcps-switcher.inline-flex { display: grid !important; grid-template-columns: 1fr 1fr; }
+  .mcps-switcher button { justify-content: center; min-height: 40px; }
+  .mcps-logo-pill { padding: 3px 6px; border-radius: 8px; }
+  .mcps-logo-img { height: 30px; }
+  #sync-label { display: none !important; }
+  #sync-short { display: inline !important; }
+  #btn-sync-status {
+    min-height: 32px !important;
+    padding: 4px 10px !important;
+    font-size: 11px !important;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1439px) {
+  #app-controls { gap: 6px; }
+  #app-controls button { padding-left: 10px; padding-right: 10px; }
+  #session-chip > div { max-width: 140px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .mcps-brand-group > div.w-px { display: none; }
+}

@@ -217,6 +217,10 @@ function setSync(state) {
   const btn = $("btn-sync-status");
   const dot = $("sync-dot");
   const text = $("sync-label");
+  const short = $("sync-short");
+  if (short) {
+    short.textContent = copy.tone === "ok" ? "Live" : copy.tone === "bad" ? "Issue" : (state === "signedout" ? "Offline" : "Sync");
+  }
   const diagStatus = $("diag-status");
   const diagWhat = $("diag-what");
   text.textContent = copy.label;
@@ -336,6 +340,8 @@ function showGate(mode) {
   $("gate-screen").classList.remove("hidden");
   $("app-controls").classList.add("hidden");
   $("app-controls").classList.remove("flex");
+  $("module-switcher")?.classList.add("hidden");
+  $("module-switcher")?.classList.remove("inline-flex");
   if (gateMode === mode) return;
   gateMode = mode;
   $("gate-card").innerHTML = gateMarkup(mode);
@@ -416,6 +422,8 @@ function showApp() {
   $("app-shell").classList.remove("hidden");
   $("app-controls").classList.remove("hidden");
   $("app-controls").classList.add("flex");
+  $("module-switcher")?.classList.remove("hidden");
+  $("module-switcher")?.classList.add("inline-flex");
 }
 
 function applyRoleChrome() {
