@@ -41,13 +41,14 @@
 </head>
 <body class="min-h-full lg:h-full bg-surface-950 text-slate-100 font-sans antialiased flex flex-col overflow-x-hidden lg:overflow-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
 
-  <header class="sticky top-0 z-30 bg-surface-900/85 backdrop-blur-xl border-b border-slate-800/90 shadow-lg">
+  <header class="mcps-header sticky top-0 z-30">
+    <div class="mcps-accent-strip" aria-hidden="true"></div>
     <div class="max-w-[1600px] mx-auto px-3 sm:px-6">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 py-2 min-h-16">
-        <div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-          <div class="flex items-center shrink-0">
+      <div class="mcps-header-row flex flex-wrap items-center gap-x-2 gap-y-2 py-2 min-h-16">
+        <div class="mcps-brand-group flex flex-nowrap items-center gap-2 min-w-0 flex-1">
+          <div class="mcps-logo-pill flex items-center shrink-0">
             <img id="mcps-img-logo" src="mcps-logo.png" alt="Milkyway Control & Power Services Corp."
-                 class="h-8 sm:h-9 w-auto object-contain max-w-[140px] sm:max-w-[210px] rounded"
+                 class="mcps-logo-img"
                  onerror="this.classList.add('hidden'); document.getElementById('mcps-svg-fallback').classList.remove('hidden');">
             <div id="mcps-svg-fallback" class="hidden flex items-center gap-2.5">
               <svg class="w-8 h-8 sm:w-9 sm:h-9 shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="MCPS Emblem">
@@ -76,18 +77,17 @@
             </div>
           </div>
           <div class="hidden sm:block h-7 w-px bg-slate-800"></div>
-          <h1 class="text-sm font-bold text-white shrink-0">BizOps Hub</h1>
-          <button id="btn-sync-status" type="button"
+          <h1 class="mcps-brand-title text-sm font-bold text-white shrink-0"><span class="hidden md:inline">MCPS </span>BizOps<span class="hidden md:inline"> Hub</span></h1>
+          <button id="btn-sync-status" data-sync-pill type="button"
             class="group inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-full text-xs font-semibold border transition cursor-pointer max-w-full whitespace-nowrap basis-full sm:basis-auto bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
             title="Cloud connection">
             <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-            <span id="sync-label">Connecting...</span>
+            <span id="sync-label">Connecting...</span><span id="sync-short" class="md:hidden" aria-hidden="true">Sync</span>
           </button>
           <p class="hidden xl:block text-[11px] text-slate-400 truncate basis-full">Central Operations &amp; Inter-Departmental Tracking</p>
         </div>
 
-        <div id="app-controls" class="hidden items-center gap-2 shrink-0">
-          <div id="module-switcher" class="inline-flex bg-surface-950 p-1 rounded-xl border border-slate-800 shrink-0" role="tablist" aria-label="Workspace View">
+        <div id="module-switcher" class="mcps-switcher hidden bg-surface-950 p-1 rounded-xl border border-slate-800" role="tablist" aria-label="Workspace View">
             <button id="btn-mod-tickets" type="button" role="tab" aria-selected="true" class="min-h-10 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap">
               <i class="fa-solid fa-table-columns text-[11px]"></i> <span>Ticket Board</span>
             </button>
@@ -95,6 +95,7 @@
               <i class="fa-solid fa-helmet-safety text-[11px]"></i> <span>Projects</span>
             </button>
           </div>
+        <div id="app-controls" class="hidden items-center gap-2 shrink-0">
           <div id="session-chip" class="hidden lg:flex items-center gap-2 pr-1">
             <div class="text-right leading-tight max-w-[180px]">
               <div id="session-name" class="text-[11px] font-semibold text-white truncate"></div>
