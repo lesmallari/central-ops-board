@@ -1,3 +1,11 @@
+import {
+  computeActualGpmPct,
+  isProjectDelayed,
+  isProjectStale,
+  isWarrantyExpiring,
+  validateProjectGates,
+  canEditProjectFields
+} from "../projects.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { configStatus, firebaseConfig } from "../firebase-config.js";
@@ -601,4 +609,70 @@ test("SLA clock pauses business days and marks legacy stage 2 as estimated", () 
   }, p1Start + 20 * 60 * 60 * 1000);
   assert.equal(estimated.estimated, true);
   assert.match(estimated.label, /est\./);
+});
+
+test("projects: Actual GPM % calculation and low-margin detection", () => {
+  assert.equal(computeActualGpmPct({
+    contractValueVatEx: 1000000,
+    approvedVOs: 50000,
+    actualMaterials: 400000,
+    actualLabor: 120000,
+    actualSubcon: 80000
+  }), 42.86);
+  assert.equal(computeActualGpmPct({
+    contractValueVatEx: 1000000,
+    approvedVOs: 0,
+    actualMaterials: 600000,
+    actualLabor: 150000,
+    actualSubcon: 50000
+  }), 20);
+  assert.equal(computeActualGpmPct({ contractValueVatEx: 0, approvedVOs: 0 }), null);
+});
+
+test("projects: delayed, stale, and warranty expiring helpers", () => {
+  assert.equal(isProjectDelayed({ status: "Mobilized / On-Going", originalEndDate: "2026-12-01", adjustedEndDate: "2026-12-15" }, "2026-12-19"), true);
+  assert.equal(isProjectDelayed({ status: "Mobilized / On-Going", originalEndDate: "2026-12-30", adjustedEndDate: "" }, "2026-12-19"), false);
+  assert.equal(isProjectDelayed({ status: "Closed", originalEndDate: "2026-10-01", adjustedEndDate: "2026-11-01" }, "2026-12-19"), false);
+
+  const now = Date.parse("2026-12-19T00:00:00Z");
+  assert.equal(isProjectStale({ status: "Mobilized / On-Going", updatedAt: "2026-12-10T00:00:00Z" }, now), true);
+  assert.equal(isProjectStale({ status: "Mobilized / On-Going", updatedAt: "2026-12-15T00:00:00Z" }, now), false);
+
+  assert.equal(isWarrantyExpiring({ warrantyExpiryDate: "2027-01-15" }, "2026-12-19"), true);
+  assert.equal(isWarrantyExpiring({ warrantyExpiryDate: "2027-06-15" }, "2026-12-19"), false);
+});
+
+test("projects: role permissions matrix and gate validation", () => {
+  const proj = { picEmail: "pic1@example.test" };
+  const picOwn = canEditProjectFields("pic", proj, "pic1@example.test");
+  assert.equal(picOwn.canEditProgress, true);
+  assert.equal(picOwn.canEditMaster, false);
+  assert.equal(picOwn.canEditPic, false);
+  assert.equal(picOwn.canViewCosting, false);
+
+  const picOther = canEditProjectFields("pic", proj, "pic2@example.test");
+  assert.equal(picOther.canEditProgress, false);
+
+  const engMgr = canEditProjectFields("eng_manager", proj, "engmgr@example.test");
+  assert.equal(engMgr.canEditProgress, true);
+  assert.equal(engMgr.canEditPic, true);
+  assert.equal(engMgr.canEditMaster, false);
+  assert.equal(engMgr.canViewCosting, false);
+
+  const fin = canEditProjectFields("finance", proj, "finance@example.test");
+  assert.equal(fin.canEditProgress, false);
+  assert.equal(fin.canViewCosting, true);
+  assert.equal(fin.canEditCosting, true);
+  assert.equal(fin.canDeleteCosting, false);
+
+  const coord = canEditProjectFields("coordinator", proj, "coord@example.test");
+  assert.equal(coord.canCreate, true);
+  assert.equal(coord.canEditMaster, true);
+  assert.equal(coord.canViewCosting, false);
+
+  assert.ok(validateProjectGates({ status: "On Hold / Blocked", percentComplete: 30, blockerReason: "", blockerOwner: "" }).length >= 2);
+  assert.equal(validateProjectGates({ status: "On Hold / Blocked", percentComplete: 30, blockerReason: "Permit", blockerOwner: "Client" }).length, 0);
+
+  assert.ok(validateProjectGates({ status: "Closed", percentComplete: 100, proofStatus: "Submitted", proofType: "COCA", proofDate: "" }).length >= 2);
+  assert.equal(validateProjectGates({ status: "Completed — Retention Watch", percentComplete: 100, proofStatus: "Signed", proofType: "COCA", proofDate: "2026-12-19" }).length, 0);
 });

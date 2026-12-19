@@ -1218,3 +1218,423 @@ test("viewers cannot advance a waived mobilization, and legacy step 0 can omit a
   delete newStep.quoteNo;
   await assertFails(setDoc(doc(coordinator, `${TICKETS}/BIZ-NOQUOTE`), newStep));
 });
+
+test("MCPS executive dashboard private data is readable and writable only by Les Mallari", async () => {
+  const path = "artifacts/mcps-exec-dashboard/private/latest";
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), path), {
+      asOf: "2026-12-18",
+      mdJson: "{\"test\":true}",
+      shJson: "{\"test\":true}"
+    });
+  });
+
+  // (a) Unauthenticated cannot read or write
+  const anon = testEnv.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(anon, path)));
+  await assertFails(setDoc(doc(anon, path), { asOf: "2026-12-18", hacked: true }));
+
+  // (b) Coordinator (sales@milkywaycontrol.com) cannot read or write
+  const salesCoord = dbFor("G9tgIWMb34bd6SXCtBAFDrUdqEx1", "sales@milkywaycontrol.com");
+  await assertFails(getDoc(doc(salesCoord, path)));
+  await assertFails(setDoc(doc(salesCoord, path), { asOf: "2026-12-18", hacked: true }));
+
+  // Another random authenticated user cannot read or write
+  const other = dbFor("other-uid-123", "viewer@milkywaycontrol.com");
+  await assertFails(getDoc(doc(other, path)));
+  await assertFails(setDoc(doc(other, path), { asOf: "2026-12-18", hacked: true }));
+
+  // (c) Les Mallari by uid and email can read and write
+  const les = dbFor("wI7FaSGSfKToHOkBnIradnbwirr1", "les.mallari@gmail.com");
+  await assertSucceeds(getDoc(doc(les, path)));
+  await assertSucceeds(setDoc(doc(les, path), { asOf: "2026-12-18", mdJson: "{}", shJson: "{}" }));
+
+  // Les by uid alone (even without email claim) can read
+  const lesUidOnly = testEnv.authenticatedContext("wI7FaSGSfKToHOkBnIradnbwirr1", {}).firestore();
+  await assertSucceeds(getDoc(doc(lesUidOnly, path)));
+});
+
+const PROJECTS = "artifacts/mcps-bizops-hub/public/data/projects";
+const COSTING = "artifacts/mcps-bizops-hub/public/data/project_costing";
+
+function sampleProject(overrides = {}) {
+  return {
+    joNumber: "JO-2026-001",
+    client: "Sample Industrial Corp",
+    siteLocation: "Makati City",
+    scopeType: "Supply & Installation",
+    description: "AHU EC Fan Retrofit",
+    picCode: "PIC1",
+    picEmail: "pic1@example.test",
+    salesEngr: "SE-1",
+    startDate: "2026-10-01",
+    originalEndDate: "2026-12-31",
+    warrantyExpiryDate: "2027-12-31",
+    linkedTicketIds: [],
+    status: "Mobilized / On-Going",
+    percentComplete: 45,
+    nextMilestone: "Commissioning",
+    nextMilestoneDate: "2026-12-28",
+    blockerReason: "",
+    blockerOwner: "",
+    adjustedEndDate: "",
+    proofType: "",
+    proofStatus: "Pending",
+    proofDate: "",
+    proofLink: "",
+    remarks: "Installation underway",
+    updatedAt: "2026-12-19T00:00:00.000Z",
+    updatedBy: "coord@example.test",
+    ...overrides
+  };
+}
+
+function sampleCosting(overrides = {}) {
+  return {
+    joNumber: "JO-2026-001",
+    contractValueVatEx: 1000000,
+    contractValueVatInc: 1120000,
+    dpCollected: 300000,
+    approvedVOs: 50000,
+    budgetedCogs: 650000,
+    actualMaterials: 400000,
+    actualLabor: 120000,
+    actualSubcon: 80000,
+    quotedGpmPct: 35,
+    actualGpmPct: 42.86,
+    retentionAmount: 100000,
+    retentionDueDate: "2027-06-30",
+    updatedAt: "2026-12-19T00:00:00.000Z",
+    updatedBy: "finance@example.test",
+    ...overrides
+  };
+}
+
+async function seedAllSixRoles() {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const roles = [
+    ["coord@example.test", "coordinator", "Coordinator SC1"],
+    ["engmgr@example.test", "eng_manager", "Engineering Manager"],
+    ["pic1@example.test", "pic", "Project Engineer 1"],
+    ["pic2@example.test", "pic", "Project Engineer 2"],
+    ["finance@example.test", "finance", "Finance Accounting"],
+    ["viewer@example.test", "viewer", "Board Viewer"]
+  ];
+  for (const [email, role, displayName] of roles) {
+    await assertSucceeds(setDoc(doc(admin, `${ALLOW}/${email}`), { email, role, displayName }));
+  }
+}
+
+test("allowlist accepts all 6 roles and rejects unknown roles", async () => {
+  await seedAllSixRoles();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertFails(setDoc(doc(admin, `${ALLOW}/bad@example.test`), {
+    email: "bad@example.test",
+    role: "superuser",
+    displayName: "Bad Role"
+  }));
+});
+
+test("pic, eng_manager, finance, and viewer can read tickets/pos but cannot write them", async () => {
+  await seedAllSixRoles();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-9001`), ticket({ id: "BIZ-9001" })));
+  await assertSucceeds(setDoc(doc(admin, `${POS}/PO-TEST-1`), poRecord("PO-TEST-1")));
+
+  const readOnlyRoles = [
+    ["engmgr-uid", "engmgr@example.test"],
+    ["pic1-uid", "pic1@example.test"],
+    ["fin-uid", "finance@example.test"],
+    ["view-uid", "viewer@example.test"]
+  ];
+
+  for (const [uid, email] of readOnlyRoles) {
+    const db = dbFor(uid, email);
+    await assertSucceeds(getDoc(doc(db, `${TICKETS}/BIZ-9001`)));
+    await assertSucceeds(getDoc(doc(db, `${POS}/PO-TEST-1`)));
+    await assertFails(setDoc(doc(db, `${TICKETS}/BIZ-9002`), ticket({ id: "BIZ-9002", createdByEmail: email, updatedByEmail: email })));
+    await assertFails(updateDoc(doc(db, `${TICKETS}/BIZ-9001`), { title: "Unauthorized edit", ...touch(email, "Role") }));
+    await assertFails(deleteDoc(doc(db, `${TICKETS}/BIZ-9001`)));
+    await assertFails(setDoc(doc(db, `${POS}/PO-NEW-1`), poRecord("PO-NEW-1", { updatedBy: email })));
+  }
+});
+
+test("projects: coordinator/admin can create & edit master fields; only admin can delete", async () => {
+  await seedAllSixRoles();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+  const engMgr = dbFor("engmgr-uid", "engmgr@example.test");
+  const fin = dbFor("fin-uid", "finance@example.test");
+
+  await assertSucceeds(setDoc(doc(coord, `${PROJECTS}/proj-1`), sampleProject()));
+  await assertSucceeds(updateDoc(doc(coord, `${PROJECTS}/proj-1`), { client: "Updated Industrial Corp", percentComplete: 55 }));
+
+  // Non-admin/non-coordinator cannot create
+  await assertFails(setDoc(doc(pic1, `${PROJECTS}/proj-pic`), sampleProject({ joNumber: "JO-2026-002" })));
+  await assertFails(setDoc(doc(engMgr, `${PROJECTS}/proj-em`), sampleProject({ joNumber: "JO-2026-003" })));
+  await assertFails(setDoc(doc(fin, `${PROJECTS}/proj-fin`), sampleProject({ joNumber: "JO-2026-004" })));
+
+  // Coordinator cannot delete, admin can delete
+  await assertFails(deleteDoc(doc(coord, `${PROJECTS}/proj-1`)));
+  await assertSucceeds(deleteDoc(doc(admin, `${PROJECTS}/proj-1`)));
+});
+
+test("projects: pic can update only progress fields on own assigned project, blocked on other PIC and master fields", async () => {
+  await seedAllSixRoles();
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+  const pic2 = dbFor("pic2-uid", "pic2@example.test");
+
+  await assertSucceeds(setDoc(doc(coord, `${PROJECTS}/proj-p1`), sampleProject({ picEmail: "pic1@example.test", picCode: "PIC1" })));
+
+  // pic1 can update own progress fields
+  await assertSucceeds(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), {
+    status: "Testing & Commissioning",
+    percentComplete: 85,
+    nextMilestone: "Client Witness Testing",
+    remarks: "Ready for T&C",
+    updatedAt: "2026-12-19T05:00:00.000Z",
+    updatedBy: "pic1@example.test"
+  }));
+
+  // pic1 blocked from changing master fields
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), { client: "Hijacked Client" }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), { joNumber: "JO-9999" }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), { picEmail: "pic2@example.test" }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), { originalEndDate: "2027-03-01" }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-p1`), { salesEngr: "SE-2" }));
+
+  // pic2 blocked from updating pic1's project
+  await assertFails(updateDoc(doc(pic2, `${PROJECTS}/proj-p1`), {
+    percentComplete: 90,
+    updatedAt: "2026-12-19T06:00:00.000Z",
+    updatedBy: "pic2@example.test"
+  }));
+});
+
+test("projects: eng_manager can update progress + reassign PIC across all projects, blocked on locked master fields", async () => {
+  await seedAllSixRoles();
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const engMgr = dbFor("engmgr-uid", "engmgr@example.test");
+
+  await assertSucceeds(setDoc(doc(coord, `${PROJECTS}/proj-em1`), sampleProject({ picEmail: "pic1@example.test", picCode: "PIC1" })));
+
+  // eng_manager can update progress & reassign PIC on another PIC's project
+  await assertSucceeds(updateDoc(doc(engMgr, `${PROJECTS}/proj-em1`), {
+    status: "For Closeout / Submittals",
+    percentComplete: 95,
+    picEmail: "pic2@example.test",
+    picCode: "PIC2",
+    remarks: "Reassigned for closeout",
+    updatedAt: "2026-12-19T07:00:00.000Z",
+    updatedBy: "engmgr@example.test"
+  }));
+
+  // eng_manager blocked from editing locked master fields or deleting
+  await assertFails(updateDoc(doc(engMgr, `${PROJECTS}/proj-em1`), { client: "Changed Client" }));
+  await assertFails(updateDoc(doc(engMgr, `${PROJECTS}/proj-em1`), { joNumber: "JO-CHANGED" }));
+  await assertFails(updateDoc(doc(engMgr, `${PROJECTS}/proj-em1`), { scopeType: "Supply Only" }));
+  await assertFails(updateDoc(doc(engMgr, `${PROJECTS}/proj-em1`), { warrantyExpiryDate: "2028-12-31" }));
+  await assertFails(deleteDoc(doc(engMgr, `${PROJECTS}/proj-em1`)));
+});
+
+test("projects: On Hold / Blocked gate and Closeout Signed Proof gate are enforced", async () => {
+  await seedAllSixRoles();
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+
+  await assertSucceeds(setDoc(doc(coord, `${PROJECTS}/proj-gates`), sampleProject({ picEmail: "pic1@example.test" })));
+
+  // Blocked without reason or owner fails
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "On Hold / Blocked",
+    blockerReason: "",
+    blockerOwner: "Client"
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "On Hold / Blocked",
+    blockerReason: "Waiting for site permit",
+    blockerOwner: "Unknown"
+  }));
+  // Blocked with valid reason + owner succeeds
+  await assertSucceeds(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "On Hold / Blocked",
+    blockerReason: "Waiting for site permit",
+    blockerOwner: "Client",
+    updatedAt: "2026-12-19T08:00:00.000Z",
+    updatedBy: "pic1@example.test"
+  }));
+
+  // Completed / Closed without Signed proof + type + date fails
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "Completed — Retention Watch",
+    proofStatus: "Submitted",
+    proofType: "COCA",
+    proofDate: "2026-12-19"
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "Closed",
+    proofStatus: "Signed",
+    proofType: "COCA",
+    proofDate: ""
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "Completed — Retention Watch",
+    proofStatus: "Signed",
+    proofType: "Email",
+    proofDate: "2026-12-19"
+  }));
+
+  // Completed with Signed proof + valid type + date succeeds
+  await assertSucceeds(updateDoc(doc(pic1, `${PROJECTS}/proj-gates`), {
+    status: "Completed — Retention Watch",
+    percentComplete: 100,
+    proofStatus: "Signed",
+    proofType: "COCA",
+    proofDate: "2026-12-19",
+    updatedAt: "2026-12-19T09:00:00.000Z",
+    updatedBy: "pic1@example.test"
+  }));
+});
+
+test("project_costing: strictly admin and finance only; coordinator, eng_manager, pic, viewer, and anon blocked", async () => {
+  await seedAllSixRoles();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const fin = dbFor("fin-uid", "finance@example.test");
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const engMgr = dbFor("engmgr-uid", "engmgr@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+  const viewer = dbFor("view-uid", "viewer@example.test");
+  const anon = testEnv.unauthenticatedContext().firestore();
+
+  // Finance can create, read, update; cannot delete
+  await assertSucceeds(setDoc(doc(fin, `${COSTING}/proj-1`), sampleCosting()));
+  await assertSucceeds(getDoc(doc(fin, `${COSTING}/proj-1`)));
+  await assertSucceeds(updateDoc(doc(fin, `${COSTING}/proj-1`), { actualMaterials: 420000, actualGpmPct: 40.95 }));
+  await assertFails(deleteDoc(doc(fin, `${COSTING}/proj-1`)));
+
+  // Admin can read, update, and delete
+  await assertSucceeds(getDoc(doc(admin, `${COSTING}/proj-1`)));
+  await assertSucceeds(updateDoc(doc(admin, `${COSTING}/proj-1`), { quotedGpmPct: 36 }));
+
+  // Blocked roles cannot read, create, update, or delete
+  for (const blockedDb of [coord, engMgr, pic1, viewer, anon]) {
+    await assertFails(getDoc(doc(blockedDb, `${COSTING}/proj-1`)));
+    await assertFails(getDocs(collection(blockedDb, COSTING)));
+    await assertFails(setDoc(doc(blockedDb, `${COSTING}/proj-2`), sampleCosting({ joNumber: "JO-2026-002" })));
+    await assertFails(updateDoc(doc(blockedDb, `${COSTING}/proj-1`), { actualMaterials: 0 }));
+    await assertFails(deleteDoc(doc(blockedDb, `${COSTING}/proj-1`)));
+  }
+
+  // Admin deletes cleanly
+  await assertSucceeds(deleteDoc(doc(admin, `${COSTING}/proj-1`)));
+});
+
+
+const BUDGETS = "artifacts/mcps-bizops-hub/public/data/project_budgets";
+
+function sampleBudget(overrides = {}) {
+  return {
+    joNo: "JO-2026-001",
+    budgetedCogs: 650000,
+    actualMaterials: 400000,
+    actualLabor: 120000,
+    actualSubcon: 80000,
+    actualOverhead: 20000,
+    actualTotal: 620000,
+    budgetBurnPct: 95,
+    budgetStatus: "watch",
+    updatedAt: "2026-12-19T00:00:00.000Z",
+    updatedBy: "finance@example.test",
+    ...overrides
+  };
+}
+
+test("option 1: eng_manager reads project_budgets but cannot write it, and cannot read project_costing", async () => {
+  await seedAllSixRoles();
+  const fin = dbFor("fin-uid", "finance@example.test");
+  const engMgr = dbFor("engmgr-uid", "engmgr@example.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(fin, BUDGETS + "/proj-b1"), sampleBudget()));
+  await assertSucceeds(setDoc(doc(fin, COSTING + "/proj-b1"), sampleCosting()));
+
+  await assertSucceeds(getDoc(doc(engMgr, BUDGETS + "/proj-b1")));
+  await assertSucceeds(getDocs(collection(engMgr, BUDGETS)));
+  await assertFails(setDoc(doc(engMgr, BUDGETS + "/proj-b2"), sampleBudget()));
+  await assertFails(updateDoc(doc(engMgr, BUDGETS + "/proj-b1"), { budgetStatus: "on_track" }));
+  await assertFails(deleteDoc(doc(engMgr, BUDGETS + "/proj-b1")));
+  await assertFails(getDoc(doc(engMgr, COSTING + "/proj-b1")));
+  await assertFails(setDoc(doc(engMgr, COSTING + "/proj-b1"), sampleCosting()));
+
+  await assertSucceeds(getDoc(doc(admin, BUDGETS + "/proj-b1")));
+  await assertSucceeds(deleteDoc(doc(admin, BUDGETS + "/proj-b1")));
+});
+
+test("option 1: pic, coordinator, and viewer cannot read or write project_budgets or project_costing", async () => {
+  await seedAllSixRoles();
+  const fin = dbFor("fin-uid", "finance@example.test");
+  await assertSucceeds(setDoc(doc(fin, BUDGETS + "/proj-b1"), sampleBudget()));
+  await assertSucceeds(setDoc(doc(fin, COSTING + "/proj-b1"), sampleCosting()));
+  const blocked = [
+    dbFor("pic1-uid", "pic1@example.test"),
+    dbFor("coord-uid", "coord@example.test"),
+    dbFor("view-uid", "viewer@example.test"),
+    testEnv.unauthenticatedContext().firestore()
+  ];
+  for (const db of blocked) {
+    await assertFails(getDoc(doc(db, BUDGETS + "/proj-b1")));
+    await assertFails(getDocs(collection(db, BUDGETS)));
+    await assertFails(setDoc(doc(db, BUDGETS + "/proj-b2"), sampleBudget()));
+    await assertFails(updateDoc(doc(db, BUDGETS + "/proj-b1"), { budgetBurnPct: 10 }));
+    await assertFails(getDoc(doc(db, COSTING + "/proj-b1")));
+  }
+});
+
+test("option 1: project_budgets rejects Contract Value, GPM, and retention fields", async () => {
+  await seedAllSixRoles();
+  const fin = dbFor("fin-uid", "finance@example.test");
+  await assertFails(setDoc(doc(fin, BUDGETS + "/proj-leak"), sampleBudget({ contractValue: 1000000 })));
+  await assertFails(setDoc(doc(fin, BUDGETS + "/proj-leak2"), sampleBudget({ quotedGpmPct: 35 })));
+  await assertFails(setDoc(doc(fin, BUDGETS + "/proj-leak3"), sampleBudget({ actualGpmPct: 30 })));
+  await assertFails(setDoc(doc(fin, BUDGETS + "/proj-leak4"), sampleBudget({ retention: 100000 })));
+  await assertFails(setDoc(doc(fin, BUDGETS + "/proj-badstatus"), sampleBudget({ budgetStatus: "fine" })));
+  await assertSucceeds(setDoc(doc(fin, BUDGETS + "/proj-ok"), sampleBudget({ budgetBurnPct: null, budgetStatus: "" })));
+});
+
+test("option 1: finance updates only budgetStatus/budgetBurnPct on projects; pic, eng_manager, coordinator cannot", async () => {
+  await seedAllSixRoles();
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const fin = dbFor("fin-uid", "finance@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+  const engMgr = dbFor("engmgr-uid", "engmgr@example.test");
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+
+  await assertSucceeds(setDoc(doc(coord, PROJECTS + "/proj-sync"), sampleProject({ picEmail: "pic1@example.test" })));
+
+  await assertSucceeds(updateDoc(doc(fin, PROJECTS + "/proj-sync"), {
+    budgetStatus: "watch",
+    budgetBurnPct: 91,
+    updatedAt: "2026-12-19T10:00:00.000Z",
+    updatedBy: "finance@example.test"
+  }));
+  await assertFails(updateDoc(doc(fin, PROJECTS + "/proj-sync"), { status: "Testing & Commissioning" }));
+  await assertFails(updateDoc(doc(fin, PROJECTS + "/proj-sync"), { picEmail: "pic2@example.test" }));
+  await assertFails(updateDoc(doc(fin, PROJECTS + "/proj-sync"), { budgetStatus: "watch", percentComplete: 50 }));
+  await assertFails(updateDoc(doc(fin, PROJECTS + "/proj-sync"), { budgetStatus: "fine" }));
+  await assertFails(deleteDoc(doc(fin, PROJECTS + "/proj-sync")));
+
+  await assertFails(updateDoc(doc(pic1, PROJECTS + "/proj-sync"), { budgetStatus: "on_track", budgetBurnPct: 10 }));
+  await assertFails(updateDoc(doc(pic1, PROJECTS + "/proj-sync"), { percentComplete: 60, budgetBurnPct: 10 }));
+  await assertFails(updateDoc(doc(engMgr, PROJECTS + "/proj-sync"), { budgetStatus: "on_track" }));
+  await assertFails(updateDoc(doc(engMgr, PROJECTS + "/proj-sync"), { remarks: "ok", budgetStatus: "on_track" }));
+  await assertFails(updateDoc(doc(coord, PROJECTS + "/proj-sync"), { budgetStatus: "on_track", budgetBurnPct: 20 }));
+  await assertFails(setDoc(doc(coord, PROJECTS + "/proj-coord-budget"), sampleProject({ joNumber: "JO-2026-009", budgetStatus: "on_track", budgetBurnPct: 10 })));
+  await assertSucceeds(setDoc(doc(coord, PROJECTS + "/proj-coord-default"), sampleProject({ joNumber: "JO-2026-010", budgetStatus: "", budgetBurnPct: null })));
+
+  // Coordinator progress edits leave the synced budget pill untouched.
+  await assertSucceeds(updateDoc(doc(coord, PROJECTS + "/proj-sync"), { percentComplete: 70 }));
+  // Admin may still correct the pill.
+  await assertSucceeds(updateDoc(doc(admin, PROJECTS + "/proj-sync"), { budgetStatus: "over_budget", budgetBurnPct: 120 }));
+});

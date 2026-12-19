@@ -89,14 +89,40 @@ service cloud.firestore {
         && get(allowPath(authEmail())).data.role == 'coordinator';
     }
 
+    function isEngManager() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'eng_manager';
+    }
+
+    function isPic() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'pic';
+    }
+
+    function isFinance() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role == 'finance';
+    }
+
     function isViewer() {
       return signedIn()
         && exists(allowPath(authEmail()))
         && get(allowPath(authEmail())).data.role == 'viewer';
     }
 
+    function isStaffReader() {
+      return signedIn()
+        && exists(allowPath(authEmail()))
+        && get(allowPath(authEmail())).data.role in [
+          'admin', 'coordinator', 'eng_manager', 'pic', 'finance', 'viewer'
+        ];
+    }
+
     function canRead() {
-      return isAdmin() || isCoordinator() || isViewer();
+      return isStaffReader() || isBootstrapAdmin();
     }
 
     function canWrite() {
@@ -1185,13 +1211,13 @@ service cloud.firestore {
       allow create: if isAdmin()
         && emailId == request.resource.data.email
         && !emailId.matches('.*[A-Z].*')
-        && request.resource.data.role in ['admin', 'coordinator', 'viewer']
+        && request.resource.data.role in ['admin', 'coordinator', 'eng_manager', 'pic', 'finance', 'viewer']
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0
         && request.resource.data.displayName.size() < 80;
       allow update: if isAdmin()
         && request.resource.data.email == emailId
-        && request.resource.data.role in ['admin', 'coordinator', 'viewer']
+        && request.resource.data.role in ['admin', 'coordinator', 'eng_manager', 'pic', 'finance', 'viewer']
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0;
       allow delete: if isAdmin();
@@ -1278,9 +1304,7 @@ service cloud.firestore {
     // One create rule and one update rule. The type test is first, so a
     // Step 0 close does not evaluate the mobilization get() or the admin read.
     match /artifacts/mcps-bizops-hub/public/data/tickets/{ticketId} {
-      allow read: if signedIn()
-        && exists(allowPath(authEmail()))
-        && get(allowPath(authEmail())).data.role in ['admin', 'coordinator', 'viewer'];
+      allow read: if isStaffReader();
       allow create: if request.resource.data.ticketType == 'MOBILIZATION'
         && 'dpWaived' in request.resource.data
         && request.resource.data.dpWaived == true
@@ -1390,8 +1414,161 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function projectProgressValid(d) {
+      return d.status in [
+          'Awarded / Pre-Mobilization',
+          'Procurement / Fabrication',
+          'Mobilized / On-Going',
+          'Testing & Commissioning',
+          'For Closeout / Submittals',
+          'Completed — Retention Watch',
+          'Closed',
+          'On Hold / Blocked',
+          'Canceled'
+        ]
+        && d.percentComplete is number
+        && d.percentComplete >= 0
+        && d.percentComplete <= 100
+        && (
+          d.status != 'On Hold / Blocked'
+          || (
+            'blockerReason' in d
+            && d.blockerReason is string
+            && d.blockerReason.size() > 0
+            && 'blockerOwner' in d
+            && d.blockerOwner in ['Client', 'Supplier', 'Internal', 'Accounting']
+          )
+        )
+        && (
+          !(d.status in ['Completed — Retention Watch', 'Closed'])
+          || (
+            'proofStatus' in d
+            && d.proofStatus == 'Signed'
+            && 'proofDate' in d
+            && d.proofDate is string
+            && d.proofDate.size() > 0
+            && 'proofType' in d
+            && d.proofType in ['DR', 'COCA', 'Service Report']
+          )
+        );
+    }
+
+    function projectMasterValid(d) {
+      return d.joNumber is string
+        && d.joNumber.size() > 0
+        && d.joNumber.size() < 80
+        && d.client is string
+        && d.client.size() > 0
+        && d.client.size() < 200
+        && d.scopeType in [
+          'Supply Only',
+          'Supply & Installation',
+          'Panel Fabrication',
+          'PMS / Service',
+          'Repair / P1'
+        ];
+    }
+
+    function budgetSyncValid(d) {
+      return (
+          !('budgetStatus' in d)
+          || d.budgetStatus in ['on_track', 'watch', 'over_budget', '']
+        )
+        && (
+          !('budgetBurnPct' in d)
+          || d.budgetBurnPct == null
+          || (d.budgetBurnPct is number && d.budgetBurnPct >= 0)
+        );
+    }
+
+    function budgetDocValid(d) {
+      return d.keys().hasOnly([
+          'joNo', 'budgetedCogs', 'actualMaterials', 'actualLabor', 'actualSubcon',
+          'actualOverhead', 'actualTotal', 'budgetBurnPct', 'budgetStatus',
+          'updatedAt', 'updatedBy'
+        ])
+        && d.budgetStatus in ['on_track', 'watch', 'over_budget', '']
+        && (d.budgetBurnPct == null || (d.budgetBurnPct is number && d.budgetBurnPct >= 0));
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/projects/{projectId} {
+      allow read: if canRead();
+      allow create: if canWrite()
+        && projectMasterValid(request.resource.data)
+        && projectProgressValid(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            (!('budgetStatus' in request.resource.data) || request.resource.data.budgetStatus == '')
+            && (!('budgetBurnPct' in request.resource.data) || request.resource.data.budgetBurnPct == null)
+          )
+        );
+      allow update: if (
+          canWrite()
+          && projectMasterValid(request.resource.data)
+          && projectProgressValid(request.resource.data)
+          && (
+            isAdmin()
+            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['budgetStatus', 'budgetBurnPct'])
+          )
+        )
+        || (
+          isFinance()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'budgetStatus', 'budgetBurnPct', 'updatedAt', 'updatedBy'
+          ])
+          && budgetSyncValid(request.resource.data)
+        )
+        || (
+          isEngManager()
+          && projectProgressValid(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'percentComplete', 'nextMilestone', 'nextMilestoneDate',
+            'blockerReason', 'blockerOwner', 'adjustedEndDate',
+            'proofType', 'proofStatus', 'proofDate', 'proofLink',
+            'remarks', 'updatedAt', 'updatedBy',
+            'picEmail', 'picCode'
+          ])
+        )
+        || (
+          isPic()
+          && 'picEmail' in resource.data
+          && resource.data.picEmail is string
+          && resource.data.picEmail.lower() == authEmail()
+          && projectProgressValid(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'percentComplete', 'nextMilestone', 'nextMilestoneDate',
+            'blockerReason', 'blockerOwner', 'adjustedEndDate',
+            'proofType', 'proofStatus', 'proofDate', 'proofLink',
+            'remarks', 'updatedAt', 'updatedBy'
+          ])
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /artifacts/mcps-bizops-hub/public/data/project_costing/{projectId} {
+      allow read, create, update: if isAdmin() || isFinance();
+      allow delete: if isAdmin();
+    }
+
+    // Cost-vs-budget only. Never stores Contract Value, GPM %, or retention.
+    // Engineering Manager (Jerold) may read; only Admin and Finance may write.
+    match /artifacts/mcps-bizops-hub/public/data/project_budgets/{projectId} {
+      allow read: if isAdmin() || isFinance() || isEngManager();
+      allow create, update: if (isAdmin() || isFinance()) && budgetDocValid(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
     match /artifacts/mcps-bizops-hub/public/data/diagnostics/{uid} {
       allow read, create, update, delete: if canRead() && request.auth.uid == uid;
+    }
+
+    match /artifacts/mcps-exec-dashboard/{document=**} {
+      allow read, write: if request.auth != null
+        && (
+          request.auth.uid == 'wI7FaSGSfKToHOkBnIradnbwirr1'
+          || request.auth.token.email == 'les.mallari@gmail.com'
+        );
     }
   }
 }
