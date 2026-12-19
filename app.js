@@ -4,7 +4,7 @@ import {
   connectAuthEmulator
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
-  getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, getDoc,
+  getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, getDoc, writeBatch,
   connectFirestoreEmulator, deleteField
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { firebaseConfig, configStatus } from "./firebase-config.js";
@@ -18,6 +18,7 @@ import {
   disallowedFieldKeys, sampleTicketDrafts, SAMPLE_PO, SAMPLE_CONTRACT_VALUE, P1_PO_PLACEHOLDER,
   slaStatus, isPendingSo, SO_PENDING, isPreAward, creditHoldTicked
 } from "./sop.js";
+import { initProjectsModule } from "./projects.js";
 
 const USE_EMULATOR = new URLSearchParams(location.search).get("emulator") === "1";
 const MD_CLAIM_EMAIL = "les.mallari@gmail.com";
@@ -99,6 +100,9 @@ let db = null;
 let auth = null;
 let tickets = [];
 let currentRole = null;
+let currentModule = "tickets";
+let demoModeActive = false;
+let demoUserEmail = "";
 let currentDisplayName = "";
 let appEntered = false;
 let gateMode = "";
@@ -159,6 +163,9 @@ function canWriteRole() {
 function roleLabel(role) {
   if (role === "admin") return "Managing Director";
   if (role === "coordinator") return "Coordinator";
+  if (role === "eng_manager") return "Engineering Manager";
+  if (role === "pic") return "PIC (Project Engr.)";
+  if (role === "finance") return "Finance / Accounting";
   if (role === "viewer") return "Viewer (read-only)";
   return "Signed in";
 }
@@ -436,6 +443,7 @@ function stopListeners() {
   unsubPos = null;
   poRecords = [];
   poListenError = "";
+  projectsModule.stopListeners();
 }
 
 function decideAccess() {
@@ -454,7 +462,7 @@ function decideAccess() {
     else showGate("network");
     return;
   }
-  if (access.profile && ["admin", "coordinator", "viewer"].includes(access.profile.role)) {
+  if (access.profile && ["admin", "coordinator", "eng_manager", "pic", "finance", "viewer"].includes(access.profile.role)) {
     enterApp(access.profile.role, access.profile.displayName);
     return;
   }
@@ -481,11 +489,19 @@ function enterApp(role, displayName) {
   showApp();
   applyRoleChrome();
   if (first) {
+    setActiveModule(role === "pic" || role === "eng_manager" ? "projects" : "tickets");
     renderApp();
-    setSync("connecting");
-    startTicketListener();
-    startPoListener();
-    if (role === "admin") watchStaff();
+    if (!demoModeActive) {
+      setSync("connecting");
+      startTicketListener();
+      startPoListener();
+      if (role === "admin") watchStaff();
+    } else {
+      setSync("live");
+    }
+    projectsModule.startListeners();
+  } else {
+    projectsModule.render();
   }
 }
 
@@ -1987,6 +2003,50 @@ async function savePoContract(poNumber, client, rawValue) {
   }
 }
 
+function setActiveModule(mod) {
+  currentModule = mod === "projects" ? "projects" : "tickets";
+  const projOn = currentModule === "projects";
+  $("tickets-workspace")?.classList.toggle("hidden", projOn);
+  $("projects-view")?.classList.toggle("hidden", !projOn);
+
+  const btnT = $("btn-mod-tickets");
+  const btnP = $("btn-mod-projects");
+  if (btnT) {
+    btnT.setAttribute("aria-selected", String(!projOn));
+    btnT.className = !projOn
+      ? "min-h-10 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold bg-slate-800 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap"
+      : "min-h-10 px-2.5 sm:px-3.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap";
+  }
+  if (btnP) {
+    btnP.setAttribute("aria-selected", String(projOn));
+    btnP.className = projOn
+      ? "min-h-10 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold bg-[#1B1B72] text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap"
+      : "min-h-10 px-2.5 sm:px-3.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 whitespace-nowrap";
+  }
+  if (projOn) projectsModule.render();
+}
+
+function jumpToTicketsByJo(joNumber) {
+  setActiveModule("tickets");
+  resetFilters();
+  if ($("search-input")) $("search-input").value = joNumber || "";
+  renderApp();
+  showToast(`Filtered Ticket Board for ${joNumber}`, "info");
+}
+
+const projectsModule = initProjectsModule({
+  $,
+  firestore: { collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch },
+  getDb: () => db,
+  getAppId: () => APP_ID,
+  getRole: () => currentRole,
+  getActor: () => demoModeActive ? { email: demoUserEmail, name: currentDisplayName || demoUserEmail } : actor(),
+  showToast,
+  plainWriteError,
+  jumpToTicketsByJo,
+  isDemoMode: () => demoModeActive
+});
+
 function bindEvents() {
   $("gate-card").addEventListener("submit", (event) => {
     if (event.target.id === "signin-form") {
@@ -2000,6 +2060,9 @@ function bindEvents() {
     if (event.target.closest("#btn-gate-signout")) doSignOut();
   });
 
+  $("btn-mod-tickets")?.addEventListener("click", () => setActiveModule("tickets"));
+  $("btn-mod-projects")?.addEventListener("click", () => setActiveModule("projects"));
+  projectsModule.bindEvents();
   $("btn-signout").addEventListener("click", doSignOut);
   $("btn-signout-mobile").addEventListener("click", doSignOut);
   $("btn-new-desktop").addEventListener("click", () => openTicketModal());
@@ -2346,6 +2409,24 @@ async function clearDryRun() {
 function boot() {
   fillSelects();
   bindEvents();
+  const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const demoRoleParam = isLocal ? new URLSearchParams(location.search).get("demoRole") : null;
+  if (demoRoleParam && ["admin", "coordinator", "eng_manager", "pic", "finance", "viewer"].includes(demoRoleParam)) {
+    demoModeActive = true;
+    const demoEmails = {
+      admin: "admin@example.test",
+      coordinator: "coord@example.test",
+      eng_manager: "engmgr@example.test",
+      pic: "pic1@example.test",
+      finance: "finance@example.test",
+      viewer: "viewer@example.test"
+    };
+    demoUserEmail = demoEmails[demoRoleParam];
+    enterApp(demoRoleParam, `Demo ${roleLabel(demoRoleParam)}`);
+    const modParam = new URLSearchParams(location.search).get("module");
+    if (modParam === "projects" || modParam === "tickets") setActiveModule(modParam);
+    return;
+  }
   const project = $("diag-project");
   if (project) project.textContent = firebaseConfig.projectId || "—";
   if (configStatus() !== "ready") {
