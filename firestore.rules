@@ -22,16 +22,16 @@ rules_version = '2';
 // Rev. 2 ticket fields (required on create; on update only when the doc
 // already has a ticketType or the write adds one). Legacy docs with no
 // ticketType keep the Rev. 1 COCA + RFB gate and may omit the new fields.
-//   ticketType: STEP0 | COSTING_BOQ | SUPPLY | MOBILIZATION | DOWNPAYMENT |
-//               PROGRESS_BILLING | VARIATION_ORDER | PMS_VISIT | REPAIR | P1_EMERGENCY
-//   poNumber: required except STEP0, COSTING_BOQ, and P1_EMERGENCY (empty allowed)
+//   ticketType: STEP0 | COSTING_BOQ | SUPPLY | MOBILIZATION | MATERIAL_REQUISITION | WARRANTY_BACKJOB | DOWNPAYMENT |
+//               PROGRESS_BILLING | VARIATION_ORDER | BUDGET_REQUEST | PERMITS_ACCREDITATION | PMS_VISIT | REPAIR | P1_EMERGENCY
+//   poNumber: required except STEP0, COSTING_BOQ, BUDGET_REQUEST, PERMITS_ACCREDITATION, and P1_EMERGENCY (empty allowed)
 //   amount: number >= 0. Required on supply, downpayment, progress billing,
-//           variation orders, PMS, and repair. P1 may omit it until Stage 5.
-//           Forbidden on Step 0, costing, and mobilization.
+//           variation orders, budget requests, PMS, and repair. P1 may omit it until Stage 5.
+//           Forbidden on Step 0, costing, mobilization, material requisition, warranty / backjob, and permits.
 //   retention: bool, only on PROGRESS_BILLING
 //   proofType: COCA | SIGNED_DR | SIGNED_SERVICE_REPORT, required on billable
 //              types (keep in sync with PROOF_TYPES in sop.js)
-//   completionNote: required to reach DONE for STEP0, MOBILIZATION, VARIATION_ORDER
+//   completionNote: required to reach DONE for STEP0, MOBILIZATION, MATERIAL_REQUISITION, WARRANTY_BACKJOB, BUDGET_REQUEST, PERMITS_ACCREDITATION, VARIATION_ORDER
 //   clientApprovalRef: required on VARIATION_ORDER unless priority is P1
 // Billable Stage 5 (SUPPLY, PROGRESS_BILLING, PMS_VISIT, REPAIR, P1_EMERGENCY,
 // and legacy tickets with no type): signed proof (cocaReceived + date) and RFB.
@@ -229,8 +229,8 @@ service cloud.firestore {
     function knownTicketType() {
       return hasTicketType()
         && request.resource.data.ticketType in [
-          'STEP0', 'COSTING_BOQ', 'SUPPLY', 'MOBILIZATION', 'DOWNPAYMENT',
-          'PROGRESS_BILLING', 'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
+          'STEP0', 'COSTING_BOQ', 'SUPPLY', 'MOBILIZATION', 'MATERIAL_REQUISITION', 'WARRANTY_BACKJOB', 'DOWNPAYMENT',
+          'PROGRESS_BILLING', 'VARIATION_ORDER', 'BUDGET_REQUEST', 'PERMITS_ACCREDITATION', 'PMS_VISIT', 'REPAIR', 'P1_EMERGENCY'
         ];
     }
 
@@ -243,24 +243,24 @@ service cloud.firestore {
 
     function nonBillableType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'VARIATION_ORDER'];
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'MATERIAL_REQUISITION', 'WARRANTY_BACKJOB', 'VARIATION_ORDER', 'BUDGET_REQUEST', 'PERMITS_ACCREDITATION'];
     }
 
     function amountRequiredType() {
       return hasTicketType()
         && request.resource.data.ticketType in [
-          'SUPPLY', 'DOWNPAYMENT', 'PROGRESS_BILLING', 'VARIATION_ORDER', 'PMS_VISIT', 'REPAIR'
+          'SUPPLY', 'DOWNPAYMENT', 'PROGRESS_BILLING', 'VARIATION_ORDER', 'BUDGET_REQUEST', 'PMS_VISIT', 'REPAIR'
         ];
     }
 
     function amountForbiddenType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION'];
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'MATERIAL_REQUISITION', 'WARRANTY_BACKJOB', 'PERMITS_ACCREDITATION'];
     }
 
     function poOptionalType() {
       return hasTicketType()
-        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'P1_EMERGENCY'];
+        && request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'BUDGET_REQUEST', 'PERMITS_ACCREDITATION', 'P1_EMERGENCY'];
     }
 
     function storedBillable() {
@@ -272,7 +272,7 @@ service cloud.firestore {
 
     function storedNonBillable() {
       return 'ticketType' in resource.data
-        && resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'VARIATION_ORDER'];
+        && resource.data.ticketType in ['STEP0', 'COSTING_BOQ', 'MOBILIZATION', 'MATERIAL_REQUISITION', 'WARRANTY_BACKJOB', 'VARIATION_ORDER', 'BUDGET_REQUEST', 'PERMITS_ACCREDITATION'];
     }
 
     function ticketTypeOkOnCreate() {
@@ -934,6 +934,40 @@ service cloud.firestore {
         && poSet();
     }
 
+    // Same closeout shape as mobilization: SO required, no client amount or
+    // proof, Stage 5 needs a completion note. The downpayment lock applies to
+    // mobilization.
+    function materialReqOk() {
+      return mobShape()
+        && poKeyOk()
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
+    }
+
+    // Permits, bonds, and accreditation: optional SO, no amount or proof,
+    // no quote number, Stage 5 needs a completion note.
+    function permitsOk() {
+      return closeWithNote()
+        && noBillFields()
+        && poLoose()
+        && poKeyOk()
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true);
+    }
+
+    // Cash advance / budget request: optional SO, required amount, no proof,
+    // no client approval reference, Stage 5 needs a completion note.
+    function budgetReqOk() {
+      return closeWithNote()
+        && poLoose()
+        && poKeyOk()
+        && hasAmount()
+        && !('proofType' in request.resource.data)
+        && !('dpCollected' in request.resource.data)
+        && !('dpRecouped' in request.resource.data)
+        && (!('retention' in request.resource.data))
+        && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+        && !('clientApprovalRef' in request.resource.data);
+    }
+
     function voOk() {
       return closeWithNote()
         && poSet()
@@ -1018,13 +1052,50 @@ service cloud.firestore {
       return request.resource.data.ticketType == 'STEP0' && step0Ok()
         || request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok()
         || request.resource.data.ticketType == 'MOBILIZATION' && mobOk(creating)
+        || request.resource.data.ticketType == 'MATERIAL_REQUISITION' && materialReqOk()
+        || request.resource.data.ticketType == 'WARRANTY_BACKJOB' && materialReqOk()
+        || request.resource.data.ticketType == 'PERMITS_ACCREDITATION' && permitsOk()
         || request.resource.data.ticketType == 'VARIATION_ORDER' && voOk()
+        || request.resource.data.ticketType == 'BUDGET_REQUEST' && budgetReqOk()
         || request.resource.data.ticketType == 'SUPPLY' && supplyOk()
         || request.resource.data.ticketType == 'PMS_VISIT' && supplyOk()
         || request.resource.data.ticketType == 'REPAIR' && supplyOk()
         || request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok()
         || request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk()
         || request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk();
+    }
+
+    // Grouped so a new type does not push the ticket write over the
+    // 1000-expression budget. Step 0 stays first.
+    function typedCreateOk() {
+      return 'ticketType' in request.resource.data && (
+        request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ'] && step0Ok()
+        || request.resource.data.ticketType == 'VARIATION_ORDER' && voOk()
+        || request.resource.data.ticketType == 'BUDGET_REQUEST' && budgetReqOk()
+        || request.resource.data.ticketType in ['SUPPLY', 'PMS_VISIT', 'REPAIR'] && supplyOk()
+        || request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok()
+        || request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk()
+        || request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk()
+        || request.resource.data.ticketType in ['MATERIAL_REQUISITION', 'WARRANTY_BACKJOB'] && materialReqOk()
+        || request.resource.data.ticketType == 'PERMITS_ACCREDITATION' && permitsOk()
+        || request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+      );
+    }
+
+    function typedUpdateOk() {
+      return 'ticketType' in request.resource.data && (
+        request.resource.data.ticketType in ['STEP0', 'COSTING_BOQ'] && step0UpdateOk()
+        || request.resource.data.ticketType == 'VARIATION_ORDER' && voOk()
+        || request.resource.data.ticketType == 'BUDGET_REQUEST' && budgetReqOk()
+        || request.resource.data.ticketType in ['SUPPLY', 'PMS_VISIT', 'REPAIR'] && supplyOk()
+        || request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok()
+        || request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk()
+        || request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk()
+        || request.resource.data.ticketType in ['MATERIAL_REQUISITION', 'WARRANTY_BACKJOB'] && materialReqOk()
+        || request.resource.data.ticketType == 'PERMITS_ACCREDITATION' && permitsOk()
+        || request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
+        || request.resource.data.ticketType == 'MOBILIZATION' && resource.data.columnId == 'IN_PROGRESS' && mobShape()
+      );
     }
 
     function legacyUpdateShape() {
@@ -1315,18 +1386,7 @@ service cloud.firestore {
         && poKeyOk()
         && !holdOnThisTicket()
         && posNotOnHold();
-      allow create: if commonCreate(ticketId) && (
-        ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0Ok())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0Ok())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'VARIATION_ORDER' && voOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'SUPPLY' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PMS_VISIT' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'REPAIR' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
-      );
+      allow create: if commonCreate(ticketId) && typedCreateOk();
       allow create: if request.resource.data.ticketType == 'MOBILIZATION'
         && pastQueue()
         && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true)
@@ -1387,17 +1447,7 @@ service cloud.firestore {
           && !('ticketType' in resource.data)
           && legacyUpdateShape()
         )
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'STEP0' && step0UpdateOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'COSTING_BOQ' && step0UpdateOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'VARIATION_ORDER' && voOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'SUPPLY' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PMS_VISIT' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'REPAIR' && supplyOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'P1_EMERGENCY' && p1Ok())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'PROGRESS_BILLING' && progressOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'DOWNPAYMENT' && downpaymentOk())
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && !pastQueue() && poKeyOk() && mobShape() && (!('dpWaived' in request.resource.data) || request.resource.data.dpWaived != true))
-        || ('ticketType' in request.resource.data && request.resource.data.ticketType == 'MOBILIZATION' && resource.data.columnId == 'IN_PROGRESS' && mobShape())
+        || typedUpdateOk()
       );
       allow delete: if isAdmin();
     }

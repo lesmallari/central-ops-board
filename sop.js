@@ -19,7 +19,7 @@ export const COLUMNS = [
   { id: "QUEUED", kicker: "Stage 2", title: "Accepted & Queued", full: "Stage 2 — Accepted & Queued", short: "Queued", accent: "border-cyan-500/60", dot: "bg-cyan-400", badge: "bg-cyan-600 text-white" },
   { id: "IN_PROGRESS", kicker: "Stage 3", title: "In Progress", full: "Stage 3 — In Progress", short: "In Progress", accent: "border-amber-500/60", dot: "bg-amber-400", badge: "bg-amber-600 text-white" },
   { id: "BLOCKED", kicker: "Stage 4", title: "Blocked", full: "Stage 4 — Blocked", short: "Blocked", accent: "border-red-500/70", dot: "bg-red-400", badge: "bg-red-600 text-white" },
-  { id: "DONE", kicker: "Stage 5", title: "Completed & Billed", full: "Stage 5 — Completed & Billed", short: "Billed", accent: "border-emerald-500/60", dot: "bg-emerald-400", badge: "bg-emerald-600 text-white" }
+  { id: "DONE", kicker: "Stage 5", title: "Completed / Billed", full: "Stage 5 — Completed / Billed", short: "Done / Billed", accent: "border-emerald-500/60", dot: "bg-emerald-400", badge: "bg-emerald-600 text-white" }
 ];
 
 export const COORDINATORS = [
@@ -41,9 +41,13 @@ export const TICKET_TYPES = [
   { id: "COSTING_BOQ", label: "Costing / BOQ request", short: "Costing / BOQ", billable: false, poOptional: true, amount: "no", quoteRequired: true },
   { id: "SUPPLY", label: "Supply delivery", short: "Supply", billable: true, poOptional: false, amount: "required" },
   { id: "MOBILIZATION", label: "Installation / Mobilization", short: "Mobilization", billable: false, poOptional: false, amount: "no" },
+  { id: "MATERIAL_REQUISITION", label: "Material Requisition", short: "Material Req.", billable: false, poOptional: false, amount: "no" },
+  { id: "WARRANTY_BACKJOB", label: "Warranty / Backjob", short: "Warranty / Backjob", billable: false, poOptional: false, amount: "no" },
   { id: "DOWNPAYMENT", label: "Downpayment", short: "Downpayment", billable: true, poOptional: false, amount: "required" },
   { id: "PROGRESS_BILLING", label: "Progress billing", short: "Progress billing", billable: true, poOptional: false, amount: "required" },
   { id: "VARIATION_ORDER", label: "Variation order", short: "Variation", billable: false, poOptional: false, amount: "required" },
+  { id: "BUDGET_REQUEST", label: "Budget Request", short: "Budget Req.", billable: false, poOptional: true, amount: "required" },
+  { id: "PERMITS_ACCREDITATION", label: "Permits, Bonds & Accreditation", short: "Permits / Accred.", billable: false, poOptional: true, amount: "no" },
   { id: "PMS_VISIT", label: "PMS visit", short: "PMS", billable: true, poOptional: false, amount: "required" },
   { id: "REPAIR", label: "Repair", short: "Repair", billable: true, poOptional: false, amount: "required" },
   { id: "P1_EMERGENCY", label: "P1 emergency", short: "P1 emergency", billable: true, poOptional: true, amount: "close" }
@@ -286,7 +290,7 @@ export function mobilizationDpMissing(ticket, tickets = []) {
 
 export function needsMdReview(ticket) {
   return Boolean(ticket)
-    && ticket.ticketType === "VARIATION_ORDER"
+    && (ticket.ticketType === "VARIATION_ORDER" || ticket.ticketType === "BUDGET_REQUEST")
     && isValidAmount(ticket.amount)
     && ticket.amount >= MD_REVIEW_AMOUNT;
 }
@@ -1008,6 +1012,67 @@ export function sampleTicketDrafts(now = new Date()) {
       sourceEmail: "Gmail: Vertis North mobilization",
       description: "Stays in Stage 2 until the downpayment on this SO Number is collected, or the Managing Director waives it.",
       checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Vertis North — material requisition",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "ADMIN",
+      coordinator: "TC",
+      priority: "P2",
+      columnId: "QUEUED",
+      ticketType: "MATERIAL_REQUISITION",
+      poNumber: SAMPLE_PO,
+      sourceEmail: "Gmail: Vertis North material requisition",
+      description: "Canvassing through supplier PO to materials received. Closes with a completion note. No amount, signed proof, or RFB.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Office cash advance — budget request",
+      client: "",
+      sourceDept: "ADMIN",
+      targetDept: "FINANCE",
+      coordinator: "SC1",
+      priority: "P3",
+      columnId: "QUEUED",
+      ticketType: "BUDGET_REQUEST",
+      poNumber: "",
+      amount: 15000,
+      sourceEmail: "Gmail: office cash advance",
+      description: "General expense cash advance. SO Number is optional. Amount is required. Closes with a completion note.",
+      checklist: doneList("ADMIN")
+    },
+    {
+      ...base,
+      title: "Vertis North — warranty / backjob",
+      client: "Vertis North Tower",
+      sourceDept: "TECH",
+      targetDept: "TECH",
+      coordinator: "TC",
+      priority: "P2",
+      columnId: "QUEUED",
+      ticketType: "WARRANTY_BACKJOB",
+      poNumber: SAMPLE_PO,
+      sourceEmail: "Gmail: Vertis North warranty visit",
+      description: "Warranty or backjob on this SO Number. Closes with a completion note. No amount, signed proof, or RFB.",
+      checklist: doneList("TECH")
+    },
+    {
+      ...base,
+      title: "Annual contractor accreditation",
+      client: "",
+      sourceDept: "ADMIN",
+      targetDept: "ADMIN",
+      coordinator: "SC2",
+      priority: "P3",
+      columnId: "QUEUED",
+      ticketType: "PERMITS_ACCREDITATION",
+      poNumber: "",
+      sourceEmail: "Gmail: contractor accreditation",
+      description: "Permits, bonds, or accreditation. SO Number is optional. Closes with a completion note.",
+      checklist: doneList("ADMIN")
     },
     {
       ...base,
