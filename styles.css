@@ -203,3 +203,150 @@ textarea {
 @media (min-width: 768px) and (max-width: 1023px) {
   .mcps-brand-group > div.w-px { display: none; }
 }
+
+/* ===== MCPS light theme: Ticket Board matches the light Projects module =====
+   The page background is near-white. Dark-theme utilities used by the Ticket
+   Board, its stats/filters, and its modals are remapped to light surfaces with
+   dark text. The navy MCPS header (.mcps-header and its mobile drawer) and the
+   Projects view (#projects-view, #project-modal) keep their own styling. */
+:root {
+  --mcps-navy: #1B1B72;
+  --mcps-red: #BE2026;
+  --mcps-page: #f6f7fb;
+  --mcps-card: #ffffff;
+  --mcps-soft: #f1f3f9;
+  --mcps-line: #e2e8f0;
+  --mcps-line-strong: #cbd5e1;
+  --mcps-ink: #0f172a;
+  --mcps-ink-2: #334155;
+  --mcps-muted: #64748b;
+}
+body {
+  background-color: var(--mcps-page) !important;
+  color: var(--mcps-ink);
+}
+body.bg-grid-pattern {
+  background-image: radial-gradient(rgba(27, 27, 114, 0.06) 1px, transparent 1px);
+}
+
+/* Page-level scrollbars on a light page */
+::-webkit-scrollbar-track { background: rgba(226, 232, 240, 0.6); }
+::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.55); }
+::-webkit-scrollbar-thumb:hover { background: rgba(71, 85, 105, 0.75); }
+
+/* Light surfaces */
+body :is(.bg-surface-950, .bg-surface-950\/50, .bg-surface-950\/70, .bg-surface-950\/90, .bg-surface-950\/95, .bg-slate-950):not(.mcps-header *, #projects-view *, #project-modal *) {
+  background-color: var(--mcps-card) !important;
+}
+body :is(.bg-surface-900, .bg-surface-900\/75, .bg-surface-900\/90):not(.mcps-header *, #projects-view *, #project-modal *) {
+  background-color: var(--mcps-card) !important;
+}
+body :is(.bg-surface-800, .bg-surface-800\/95, .bg-slate-800, .bg-slate-700, .bg-slate-700\/80, .bg-slate-600):not(.mcps-header *, #projects-view *, #project-modal *) {
+  background-color: var(--mcps-soft) !important;
+}
+body :is(.hover\:bg-surface-700, .hover\:bg-surface-800, .hover\:bg-surface-850, .hover\:bg-surface-850\/70, .hover\:bg-slate-700, .hover\:bg-slate-800):not(.mcps-header *, #projects-view *, #project-modal *):hover {
+  background-color: #e6e9f2 !important;
+}
+/* Kanban columns: soft tinted panels so cards (white) stand out */
+body .kanban-col { background-color: #f3f4fa !important; }
+
+/* Borders and dividers */
+body :is(.border-slate-800, .border-slate-800\/80, .border-slate-800\/90, .border-slate-700, .border-slate-700\/80, .border-slate-600, .border-slate-500):not(.mcps-header *, #projects-view *, #project-modal *) {
+  border-color: var(--mcps-line) !important;
+}
+body .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) { border-color: var(--mcps-line) !important; }
+body .hover\:border-slate-600:hover { border-color: #94a3b8 !important; }
+
+/* Text */
+body :is(.text-white, .text-slate-100, .text-slate-200):not(.mcps-header *, #projects-view *, #project-modal *) { color: var(--mcps-ink) !important; }
+body .text-slate-300:not(.mcps-header *, #projects-view *, #project-modal *) { color: var(--mcps-ink-2) !important; }
+body :is(.text-slate-400, .text-slate-500):not(.mcps-header *, #projects-view *, #project-modal *) { color: var(--mcps-muted) !important; }
+body :is(.hover\:text-white, .hover\:text-slate-200):not(.mcps-header *, #projects-view *, #project-modal *):hover { color: var(--mcps-navy) !important; }
+body :is(.placeholder-slate-500)::placeholder { color: #94a3b8 !important; }
+
+/* Keep white text on solid colored controls */
+body :is(.bg-brand-600, .bg-brand-500, .bg-red-600, .bg-indigo-600, .bg-indigo-600\/90, .bg-blue-600, .bg-sky-600, .bg-sky-600\/90, .bg-emerald-600, .bg-fuchsia-600, .bg-cyan-600, .bg-amber-600, .bg-violet-600):not(.mcps-header *, #projects-view *, #project-modal *),
+body :is(.bg-brand-600, .bg-red-600, .bg-indigo-600, .bg-blue-600, .bg-emerald-600, .bg-fuchsia-600, .bg-cyan-600) :is(.text-white, .text-slate-100) {
+  color: #ffffff !important;
+}
+body :is(.bg-amber-500, .bg-amber-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #1f2937 !important; }
+
+/* Light text tints (designed for dark panels) -> readable darker shades */
+body :is(.text-amber-50, .text-amber-100, .text-amber-100\/70, .text-amber-100\/80, .text-amber-200, .text-amber-300):not(.mcps-header *, #projects-view *, #project-modal *) { color: #92400e !important; }
+body .text-amber-400:not(.mcps-header *, #projects-view *, #project-modal *) { color: #b45309 !important; }
+body :is(.text-red-100, .text-red-100\/80, .text-red-200, .text-red-300, .text-red-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #b91c1c !important; }
+body .hover\:text-red-300:hover, body .hover\:text-red-200:hover { color: var(--mcps-red) !important; }
+body :is(.text-emerald-50, .text-emerald-100, .text-emerald-100\/70, .text-emerald-200, .text-emerald-300, .text-emerald-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #047857 !important; }
+body :is(.text-sky-50, .text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #0369a1 !important; }
+body :is(.text-blue-300, .text-blue-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #1d4ed8 !important; }
+body :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-300\/80, .text-indigo-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #4338ca !important; }
+body :is(.text-fuchsia-200, .text-fuchsia-300):not(.mcps-header *, #projects-view *, #project-modal *) { color: #a21caf !important; }
+body .text-cyan-300:not(.mcps-header *, #projects-view *, #project-modal *) { color: #0e7490 !important; }
+body :is(.text-rose-300, .text-rose-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #be123c !important; }
+body .text-violet-200:not(.mcps-header *, #projects-view *, #project-modal *) { color: #6d28d9 !important; }
+body :is(.text-brand-300, .text-brand-400):not(.mcps-header *, #projects-view *, #project-modal *) { color: #15803d !important; }
+body :is(.placeholder-amber-200\/40)::placeholder { color: #b45309 !important; opacity: 0.7; }
+body :is(.placeholder-red-300\/40)::placeholder { color: #b91c1c !important; opacity: 0.7; }
+
+/* Tinted alert panels that were near-black -> pale tints */
+body :is(.bg-red-950\/90, .bg-red-950\/60, .bg-red-950\/50, .bg-red-950\/30, .bg-red-950\/20, .bg-red-950\/15, .bg-red-950\/95) { background-color: #fef2f2 !important; }
+body :is(.bg-amber-950\/40, .bg-amber-950\/30, .bg-amber-950\/20, .bg-amber-950\/95, .bg-amber-900\/40) { background-color: #fffbeb !important; }
+body .hover\:bg-amber-800\/50:hover { background-color: #fef3c7 !important; }
+body .hover\:bg-red-950:hover { background-color: #fee2e2 !important; }
+body :is(.bg-emerald-950\/50, .bg-emerald-950\/20, .bg-emerald-950\/95) { background-color: #ecfdf5 !important; }
+body .bg-fuchsia-950\/40 { background-color: #fdf4ff !important; }
+body .bg-sky-950\/30 { background-color: #f0f9ff !important; }
+body :is(.from-indigo-950, .to-indigo-950) { --tw-gradient-from: #eef2ff !important; --tw-gradient-to: #eef2ff !important; }
+body .via-slate-900 { --tw-gradient-via: #f5f3ff !important; --tw-gradient-stops: var(--tw-gradient-from), #f5f3ff, var(--tw-gradient-to) !important; }
+body #standup-banner { background-image: linear-gradient(to right, #eef2ff, #f5f3ff, #eef2ff) !important; }
+
+/* Standup banner text on its new light indigo background */
+body #standup-banner :is(.text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-300\/80) { color: #312e81 !important; }
+body #standup-banner .bg-slate-800 { background-color: #e0e7ff !important; }
+
+/* Active Board/List toggle and mobile column tabs: navy on light */
+body :is(#btn-view-board, #btn-view-list, #btn-mob-view-board, #btn-mob-view-list).bg-slate-800,
+body #mobile-col-tabs .bg-slate-800 {
+  background-color: var(--mcps-navy) !important;
+  color: #ffffff !important;
+}
+
+/* Modal backdrops: lighter scrim to suit the light page */
+body :is(#ticket-modal, #move-modal, #gate-modal, #diagnostics-modal, #staff-modal, #sop-modal, #po-summary-modal, #confirm-modal, #project-modal) {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+/* Sign-in / setup card sits on the same light page */
+#gate-screen {
+  background: radial-gradient(ellipse at top, rgba(27, 27, 114, 0.06), transparent 55%), transparent;
+}
+
+/* ===== Projects monitoring: always-visible horizontal scrollbar ===== */
+.proj-hscroll {
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: auto;
+  scrollbar-color: #1B1B72 #e2e8f0;
+  padding-bottom: 2px;
+}
+.proj-hscroll::-webkit-scrollbar { height: 12px; width: 12px; }
+.proj-hscroll::-webkit-scrollbar-track {
+  background: #e2e8f0;
+  border-radius: 9999px;
+}
+.proj-hscroll::-webkit-scrollbar-thumb {
+  background: #1B1B72;
+  border-radius: 9999px;
+  border: 2px solid #e2e8f0;
+  min-width: 48px;
+}
+.proj-hscroll::-webkit-scrollbar-thumb:hover { background: #141459; }
+.proj-hscroll-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 6px;
+}

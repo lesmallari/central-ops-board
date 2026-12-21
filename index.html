@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body class="min-h-full lg:h-full bg-surface-950 text-slate-100 font-sans antialiased flex flex-col overflow-x-hidden lg:overflow-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
+<body class="min-h-full lg:h-full bg-slate-50 text-slate-900 font-sans antialiased flex flex-col overflow-x-hidden lg:overflow-hidden bg-grid-pattern selection:bg-brand-500 selection:text-slate-950">
 
   <header class="mcps-header sticky top-0 z-30">
     <div class="mcps-accent-strip" aria-hidden="true"></div>
@@ -369,7 +369,8 @@
             </div>
           </div>
 
-          <div class="hidden lg:block overflow-x-auto border border-slate-200 rounded-xl">
+          <p class="proj-hscroll-hint hidden lg:flex"><i class="fa-solid fa-arrows-left-right"></i> Scroll sideways to see every column.</p>
+          <div id="proj-table-scroll" class="proj-hscroll hidden lg:block border border-slate-200 rounded-xl" tabindex="0" role="region" aria-label="Projects table, scroll sideways for more columns">
             <table class="w-full text-left border-collapse">
               <thead class="bg-[#1B1B72] text-white text-[11px] uppercase tracking-wider">
                 <tr>
