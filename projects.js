@@ -8,10 +8,26 @@ export const PROJECT_STATUSES = [
   "Testing & Commissioning",
   "For Closeout / Submittals",
   "Completed — Retention Watch",
+  "Completed — Paid / Under Warranty",
   "Closed",
   "On Hold / Blocked",
   "Canceled"
 ];
+
+export const COMPLETED_WARRANTY_STATUSES = [
+  "Completed — Retention Watch",
+  "Completed — Paid / Under Warranty"
+];
+
+export const INACTIVE_PROJECT_STATUSES = [
+  ...COMPLETED_WARRANTY_STATUSES,
+  "Closed",
+  "Canceled"
+];
+
+export function requiresCloseoutProof(status) {
+  return COMPLETED_WARRANTY_STATUSES.includes(status) || status === "Closed";
+}
 
 export const SCOPE_TYPES = [
   "Supply Only",
@@ -66,7 +82,7 @@ export function canEditProjectFields(role, project, userEmail) {
 }
 
 export function isProjectActive(project) {
-  return project && project.status !== "Closed" && project.status !== "Canceled";
+  return Boolean(project) && !INACTIVE_PROJECT_STATUSES.includes(project.status);
 }
 
 export function todayIsoManila(now = new Date()) {
@@ -80,7 +96,7 @@ export function isProjectDelayed(project, todayIso = todayIsoManila()) {
   const adj = String(project.adjustedEndDate || "").trim();
   if (orig && adj && adj > orig) return true;
   const effectiveEnd = adj || orig;
-  if (effectiveEnd && effectiveEnd < todayIso && project.status !== "Completed — Retention Watch") {
+  if (effectiveEnd && effectiveEnd < todayIso) {
     return true;
   }
   return false;
@@ -206,7 +222,7 @@ export function validateProjectGates(data, { requireMaster = false } = {}) {
       errors.push("Blocked projects require a Blocker Owner (Client, Supplier, Internal, or Accounting).");
     }
   }
-  if (data.status === "Completed — Retention Watch" || data.status === "Closed") {
+  if (requiresCloseoutProof(data.status)) {
     if (data.proofStatus !== "Signed") {
       errors.push("Completed / Closed projects require Closeout Proof Status set to Signed.");
     }
@@ -318,6 +334,68 @@ export function createDemoDataset() {
       remarks: "System operational; COCA routed to facility engr.",
       updatedAt: daysAgo(2),
       updatedBy: "pic1@example.test"
+    },
+    {
+      id: "JO-DEMO-104",
+      joNumber: "JO-26-104",
+      client: "Sample Harbor Logistics Inc.",
+      siteLocation: "Batangas Port",
+      scopeType: "Supply & Installation",
+      description: "MCC Retrofit with Retention Billing",
+      picCode: "PIC2",
+      picEmail: "pic2@example.test",
+      salesEngr: "SE-Beta",
+      startDate: "2026-08-01",
+      originalEndDate: daysFromNow(-20),
+      adjustedEndDate: "",
+      warrantyExpiryDate: daysFromNow(40),
+      linkedTicketIds: [],
+      status: "Completed — Retention Watch",
+      percentComplete: 100,
+      nextMilestone: "Retention collection",
+      nextMilestoneDate: daysFromNow(40),
+      blockerReason: "",
+      blockerOwner: "",
+      proofType: "COCA",
+      proofStatus: "Signed",
+      proofDate: daysFromNow(-18),
+      proofLink: "COCA-DEMO-104.pdf",
+      budgetStatus: "on_track",
+      budgetBurnPct: 78,
+      remarks: "Turnover complete; retention still outstanding.",
+      updatedAt: daysAgo(12),
+      updatedBy: "pic2@example.test"
+    },
+    {
+      id: "JO-DEMO-105",
+      joNumber: "JO-26-105",
+      client: "Demo Supply Depot Corp.",
+      siteLocation: "Cavite Export Zone",
+      scopeType: "Supply Only",
+      description: "VFD and Sensor Kit — paid on delivery",
+      picCode: "PIC1",
+      picEmail: "pic1@example.test",
+      salesEngr: "SE-Alpha",
+      startDate: "2026-09-12",
+      originalEndDate: daysFromNow(-8),
+      adjustedEndDate: "",
+      warrantyExpiryDate: daysFromNow(22),
+      linkedTicketIds: [],
+      status: "Completed — Paid / Under Warranty",
+      percentComplete: 100,
+      nextMilestone: "Warranty monitoring",
+      nextMilestoneDate: daysFromNow(22),
+      blockerReason: "",
+      blockerOwner: "",
+      proofType: "DR",
+      proofStatus: "Signed",
+      proofDate: daysFromNow(-7),
+      proofLink: "DR-DEMO-105.pdf",
+      budgetStatus: "on_track",
+      budgetBurnPct: 64,
+      remarks: "Full payment collected on signed DR. No retention.",
+      updatedAt: daysAgo(9),
+      updatedBy: "pic1@example.test"
     }
   ];
   const costing = {
@@ -354,6 +432,40 @@ export function createDemoDataset() {
       retentionDueDate: daysFromNow(210),
       updatedAt: daysAgo(3),
       updatedBy: "finance@example.test"
+    },
+    "JO-DEMO-104": {
+      joNumber: "JO-26-104",
+      contractValueVatEx: 980000,
+      contractValueVatInc: 1097600,
+      dpCollected: 294000,
+      approvedVOs: 0,
+      budgetedCogs: 620000,
+      actualMaterials: 310000,
+      actualLabor: 140000,
+      actualSubcon: 70000,
+      quotedGpmPct: 36,
+      actualGpmPct: 46.94,
+      retentionAmount: 98000,
+      retentionDueDate: daysFromNow(40),
+      updatedAt: daysAgo(12),
+      updatedBy: "finance@example.test"
+    },
+    "JO-DEMO-105": {
+      joNumber: "JO-26-105",
+      contractValueVatEx: 420000,
+      contractValueVatInc: 470400,
+      dpCollected: 420000,
+      approvedVOs: 0,
+      budgetedCogs: 250000,
+      actualMaterials: 210000,
+      actualLabor: 0,
+      actualSubcon: 0,
+      quotedGpmPct: 40,
+      actualGpmPct: 50,
+      retentionAmount: 0,
+      retentionDueDate: "",
+      updatedAt: daysAgo(9),
+      updatedBy: "finance@example.test"
     }
   };
   return { projects, costing };
@@ -379,6 +491,7 @@ function statusPillClass(status) {
     case "On Hold / Blocked":
       return "bg-[#BE2026]/10 text-[#BE2026] border-[#BE2026]/30";
     case "Completed — Retention Watch":
+    case "Completed — Paid / Under Warranty":
     case "Closed":
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
     case "For Closeout / Submittals":
@@ -420,6 +533,7 @@ export function initProjectsModule(ctx) {
   let unsubBudgets = null;
   let activeProjectId = null;
   let modalTab = "details";
+  let tableView = "compact";
 
   const filters = {
     search: "",
@@ -608,6 +722,79 @@ export function initProjectsModule(ctx) {
       delayedBtn.classList.toggle("bg-amber-50", !filters.delayedOnly);
       delayedBtn.classList.toggle("text-amber-800", !filters.delayedOnly);
     }
+    const columnsBtn = $("proj-btn-columns");
+    if (columnsBtn) {
+      const compact = tableView === "compact";
+      columnsBtn.textContent = compact ? "All Columns" : "Compact View";
+      columnsBtn.setAttribute("aria-pressed", compact ? "false" : "true");
+    }
+  }
+
+  function compactShowsBudget(role) {
+    return isCostingRole(role) || isBudgetViewRole(role);
+  }
+
+  function visibleColumnCount(role) {
+    if (tableView !== "compact") return 14;
+    return compactShowsBudget(role) ? 8 : 7;
+  }
+
+  function renderTableHead(role) {
+    const head = $("proj-table-head");
+    if (!head) return;
+    if (tableView === "compact") {
+      const budgetTh = compactShowsBudget(role)
+        ? `<th class="px-2.5 py-2.5 font-semibold">${isCostingRole(role) ? "Budget / GPM" : "Budget"}</th>`
+        : "";
+      head.innerHTML = `
+        <th class="px-2.5 py-2.5 font-semibold">JO #</th>
+        <th class="px-2.5 py-2.5 font-semibold">Client / Site</th>
+        <th class="px-2.5 py-2.5 font-semibold">PIC</th>
+        <th class="px-2.5 py-2.5 font-semibold">Status</th>
+        <th class="px-2.5 py-2.5 font-semibold">%</th>
+        <th class="px-2.5 py-2.5 font-semibold">Target End</th>
+        <th class="px-2.5 py-2.5 font-semibold">Next Milestone</th>
+        ${budgetTh}
+      `;
+      return;
+    }
+    head.innerHTML = `
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">JO / SO No.</th>
+      <th class="px-3 py-2.5 font-semibold">Client &amp; Site</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Scope Type</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">PIC</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Sales Engr.</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Status</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">% Complete</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">End / Adj.</th>
+      <th class="px-3 py-2.5 font-semibold">Next Milestone / Blocker</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Closeout Proof</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Budget Status</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Last Updated</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Warranty</th>
+      <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Actions</th>
+    `;
+  }
+
+  function syncTableChrome() {
+    const compact = tableView === "compact";
+    const scroll = $("proj-table-scroll");
+    const hint = $("proj-hscroll-hint");
+    if (scroll) {
+      scroll.classList.toggle("is-compact", compact);
+      scroll.classList.toggle("is-all", !compact);
+      scroll.setAttribute(
+        "aria-label",
+        compact ? "Projects table, compact view" : "Projects table, scroll sideways for more columns"
+      );
+    }
+    if (!hint) return;
+    const overflowing = Boolean(
+      !compact &&
+      scroll &&
+      scroll.scrollWidth > scroll.clientWidth + 1
+    );
+    hint.classList.toggle("hidden", !overflowing);
   }
 
   function render() {
@@ -617,16 +804,20 @@ export function initProjectsModule(ctx) {
     const role = getRole();
     const myEmail = getActor().email;
     const showCosting = isCostingRole(role);
+    const compact = tableView === "compact";
 
     const countEl = $("proj-result-count");
     if (countEl) countEl.textContent = `${rows.length} of ${projects.length} projects`;
+
+    renderTableHead(role);
+    syncTableChrome();
 
     const tbody = $("proj-table-body");
     const cards = $("proj-mobile-cards");
     if (!tbody || !cards) return;
 
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="12" class="px-4 py-10 text-center text-sm text-slate-500">No projects match the current filters.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${visibleColumnCount(role)}" class="px-4 py-10 text-center text-sm text-slate-500">No projects match the current filters.</td></tr>`;
       cards.innerHTML = `<div class="p-6 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-slate-200">No projects match the current filters.</div>`;
       return;
     }
@@ -665,9 +856,36 @@ export function initProjectsModule(ctx) {
         : "";
 
       const actionLabel = perms.canEditProgress ? "Update" : (perms.canEditCosting ? "Costing" : (isBudgetViewRole(role) ? "Budget" : "View"));
+      const cellPad = compact ? "px-2.5 py-2.5" : "px-3 py-3";
+      const statusHtml = `<span class="proj-status-pill inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(p.status)}">${escapeHtml(p.status)}</span>`;
+
+      if (compact) {
+        const budgetCell = compactShowsBudget(role)
+          ? `<td class="${cellPad}">${budgetPillHtml(p)}${showCosting ? gpmPill : ""}</td>`
+          : "";
+        return `
+        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top">
+          <td class="${cellPad} font-mono text-xs font-bold text-[#1B1B72]">${escapeHtml(p.joNumber)}</td>
+          <td class="${cellPad}">
+            <div class="text-xs font-semibold text-slate-900">${escapeHtml(p.client)}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(p.siteLocation || "—")}</div>
+          </td>
+          <td class="${cellPad} text-xs font-bold text-slate-800">${escapeHtml(p.picCode || "—")}</td>
+          <td class="${cellPad}">${statusHtml}</td>
+          <td class="${cellPad}">
+            <div class="text-[11px] font-mono font-semibold text-slate-700 mb-1">${pct}%</div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full bg-[#1B1B72] rounded-full" style="width:${pct}%"></div>
+            </div>
+          </td>
+          <td class="${cellPad}">${endHtml}</td>
+          <td class="${cellPad}">${milestoneHtml}</td>
+          ${budgetCell}
+        </tr>`;
+      }
 
       return `
-        <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top">
+        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top">
           <td class="px-3 py-3 font-mono text-xs font-bold text-[#1B1B72] whitespace-nowrap">
             ${escapeHtml(p.joNumber)}
             ${gpmPill}
@@ -682,9 +900,7 @@ export function initProjectsModule(ctx) {
             <div class="text-[10px] text-slate-500 truncate max-w-[140px]">${escapeHtml(p.picEmail || "")}</div>
           </td>
           <td class="px-3 py-3 text-xs text-slate-700 whitespace-nowrap">${escapeHtml(p.salesEngr || "—")}</td>
-          <td class="px-3 py-3 whitespace-nowrap">
-            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(p.status)}">${escapeHtml(p.status)}</span>
-          </td>
+          <td class="px-3 py-3 whitespace-nowrap">${statusHtml}</td>
           <td class="px-3 py-3 min-w-[96px]">
             <div class="flex items-center justify-between text-[11px] font-mono font-semibold text-slate-700 mb-1"><span>${pct}%</span></div>
             <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
@@ -705,6 +921,8 @@ export function initProjectsModule(ctx) {
           </td>
         </tr>`;
     }).join("");
+
+    requestAnimationFrame(syncTableChrome);
 
     cards.innerHTML = rows.map((p) => {
       const delayed = isProjectDelayed(p);
@@ -830,7 +1048,7 @@ export function initProjectsModule(ctx) {
   function updateGateFieldVisibility() {
     const status = $("pf-status").value;
     $("pf-blocker-wrap").classList.toggle("hidden", status !== "On Hold / Blocked");
-    const needsProof = status === "Completed — Retention Watch" || status === "Closed";
+    const needsProof = requiresCloseoutProof(status);
     $("pf-proof-hint").classList.toggle("hidden", !needsProof);
   }
 
@@ -927,6 +1145,11 @@ export function initProjectsModule(ctx) {
 
     $("btn-proj-save").classList.toggle("hidden", !(isNew ? perms.canCreate : perms.canEditProgress));
     $("btn-proj-delete").classList.toggle("hidden", isNew || !perms.canDelete);
+    const ticketsBtn = $("btn-proj-tickets");
+    if (ticketsBtn) {
+      ticketsBtn.classList.toggle("hidden", isNew);
+      ticketsBtn.dataset.projTickets = project?.joNumber || "";
+    }
 
     const roNotice = $("proj-readonly-notice");
     if (roNotice) {
@@ -1183,18 +1406,33 @@ export function initProjectsModule(ctx) {
     $("proj-btn-my")?.addEventListener("click", () => { filters.myOnly = !filters.myOnly; render(); });
     $("proj-chip-stale")?.addEventListener("click", () => { filters.staleOnly = !filters.staleOnly; render(); });
     $("proj-chip-delayed")?.addEventListener("click", () => { filters.delayedOnly = !filters.delayedOnly; render(); });
+    $("proj-btn-columns")?.addEventListener("click", () => {
+      tableView = tableView === "compact" ? "all" : "compact";
+      render();
+    });
     $("btn-new-project")?.addEventListener("click", () => openProjectModal(null));
+    window.addEventListener("resize", () => syncTableChrome());
 
     $("projects-view")?.addEventListener("click", (e) => {
+      const tickBtn = e.target.closest("[data-proj-tickets]");
+      if (tickBtn) {
+        jumpToTicketsByJo(tickBtn.dataset.projTickets);
+        return;
+      }
       const openBtn = e.target.closest("[data-proj-open]");
       if (openBtn) {
         openProjectModal(openBtn.dataset.projOpen);
         return;
       }
-      const tickBtn = e.target.closest("[data-proj-tickets]");
-      if (tickBtn) {
-        jumpToTicketsByJo(tickBtn.dataset.projTickets);
-      }
+      const row = e.target.closest("[data-proj-row]");
+      if (row) openProjectModal(row.dataset.projRow);
+    });
+
+    $("btn-proj-tickets")?.addEventListener("click", () => {
+      const jo = $("btn-proj-tickets")?.dataset.projTickets;
+      if (!jo) return;
+      $("project-modal")?.classList.add("hidden");
+      jumpToTicketsByJo(jo);
     });
 
     $("pf-status")?.addEventListener("change", updateGateFieldVisibility);

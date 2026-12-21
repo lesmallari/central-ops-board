@@ -1,10 +1,13 @@
 import {
   computeActualGpmPct,
+  isProjectActive,
   isProjectDelayed,
   isProjectStale,
   isWarrantyExpiring,
   validateProjectGates,
-  canEditProjectFields
+  canEditProjectFields,
+  PROJECT_STATUSES,
+  requiresCloseoutProof
 } from "../projects.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -642,6 +645,90 @@ test("projects: delayed, stale, and warranty expiring helpers", () => {
   assert.equal(isWarrantyExpiring({ warrantyExpiryDate: "2027-06-15" }, "2026-12-19"), false);
 });
 
+test("projects: Completed — Paid / Under Warranty is a first-class status with closeout proof", () => {
+  assert.equal(PROJECT_STATUSES.includes("Completed — Paid / Under Warranty"), true);
+  assert.equal(PROJECT_STATUSES.includes("Completed — Retention Watch"), true);
+  assert.equal(requiresCloseoutProof("Completed — Paid / Under Warranty"), true);
+  assert.equal(requiresCloseoutProof("Completed — Retention Watch"), true);
+  assert.equal(requiresCloseoutProof("Closed"), true);
+  assert.equal(requiresCloseoutProof("For Closeout / Submittals"), false);
+
+  assert.ok(validateProjectGates({
+    status: "Completed — Paid / Under Warranty",
+    percentComplete: 100,
+    proofStatus: "Submitted",
+    proofType: "DR",
+    proofDate: ""
+  }).length >= 2);
+  assert.equal(validateProjectGates({
+    status: "Completed — Paid / Under Warranty",
+    percentComplete: 100,
+    proofStatus: "Signed",
+    proofType: "DR",
+    proofDate: "2026-12-19"
+  }).length, 0);
+  assert.ok(validateProjectGates({
+    status: "Completed — Paid / Under Warranty",
+    percentComplete: 100,
+    proofStatus: "Signed",
+    proofType: "Email",
+    proofDate: "2026-12-19"
+  }).some((msg) => /Proof Type/.test(msg)));
+});
+
+test("projects: active, delayed, stale, and warranty helpers treat completed warranty jobs correctly", () => {
+  const activeStatuses = [
+    "Awarded / Pre-Mobilization",
+    "Procurement / Fabrication",
+    "Mobilized / On-Going",
+    "Testing & Commissioning",
+    "For Closeout / Submittals",
+    "On Hold / Blocked"
+  ];
+  for (const status of activeStatuses) {
+    assert.equal(isProjectActive({ status }), true, status);
+  }
+  for (const status of [
+    "Completed — Retention Watch",
+    "Completed — Paid / Under Warranty",
+    "Closed",
+    "Canceled"
+  ]) {
+    assert.equal(isProjectActive({ status }), false, status);
+  }
+  assert.equal(isProjectActive(null), false);
+
+  const overdue = { originalEndDate: "2026-10-01", adjustedEndDate: "2026-11-01" };
+  assert.equal(isProjectDelayed({ ...overdue, status: "Completed — Retention Watch" }, "2026-12-19"), false);
+  assert.equal(isProjectDelayed({ ...overdue, status: "Completed — Paid / Under Warranty" }, "2026-12-19"), false);
+  assert.equal(isProjectDelayed({ ...overdue, status: "Canceled" }, "2026-12-19"), false);
+  assert.equal(isProjectDelayed({ ...overdue, status: "On Hold / Blocked" }, "2026-12-19"), true);
+
+  const now = Date.parse("2026-12-19T00:00:00Z");
+  const staleStamp = { updatedAt: "2026-12-01T00:00:00Z" };
+  assert.equal(isProjectStale({ ...staleStamp, status: "Completed — Retention Watch" }, now), false);
+  assert.equal(isProjectStale({ ...staleStamp, status: "Completed — Paid / Under Warranty" }, now), false);
+  assert.equal(isProjectStale({ ...staleStamp, status: "Closed" }, now), false);
+  assert.equal(isProjectStale({ ...staleStamp, status: "For Closeout / Submittals" }, now), true);
+
+  assert.equal(isWarrantyExpiring({
+    status: "Completed — Retention Watch",
+    warrantyExpiryDate: "2027-01-15"
+  }, "2026-12-19"), true);
+  assert.equal(isWarrantyExpiring({
+    status: "Completed — Paid / Under Warranty",
+    warrantyExpiryDate: "2027-01-10"
+  }, "2026-12-19"), true);
+  assert.equal(isWarrantyExpiring({
+    status: "Completed — Paid / Under Warranty",
+    warrantyExpiryDate: "2027-06-15"
+  }, "2026-12-19"), false);
+  assert.equal(isWarrantyExpiring({
+    status: "Closed",
+    warrantyExpiryDate: "2027-01-15"
+  }, "2026-12-19"), true);
+});
+
 test("projects: role permissions matrix and gate validation", () => {
   const proj = { picEmail: "pic1@example.test" };
   const picOwn = canEditProjectFields("pic", proj, "pic1@example.test");
@@ -675,4 +762,6 @@ test("projects: role permissions matrix and gate validation", () => {
 
   assert.ok(validateProjectGates({ status: "Closed", percentComplete: 100, proofStatus: "Submitted", proofType: "COCA", proofDate: "" }).length >= 2);
   assert.equal(validateProjectGates({ status: "Completed — Retention Watch", percentComplete: 100, proofStatus: "Signed", proofType: "COCA", proofDate: "2026-12-19" }).length, 0);
+  assert.equal(validateProjectGates({ status: "Completed — Paid / Under Warranty", percentComplete: 100, proofStatus: "Signed", proofType: "DR", proofDate: "2026-12-19" }).length, 0);
+  assert.ok(validateProjectGates({ status: "Completed — Paid / Under Warranty", percentComplete: 100, proofStatus: "Pending", proofType: "", proofDate: "" }).length >= 2);
 });
