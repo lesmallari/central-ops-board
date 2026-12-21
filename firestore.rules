@@ -1422,6 +1422,7 @@ service cloud.firestore {
           'Testing & Commissioning',
           'For Closeout / Submittals',
           'Completed — Retention Watch',
+          'Completed — Paid / Under Warranty',
           'Closed',
           'On Hold / Blocked',
           'Canceled'
@@ -1440,7 +1441,7 @@ service cloud.firestore {
           )
         )
         && (
-          !(d.status in ['Completed — Retention Watch', 'Closed'])
+          !(d.status in ['Completed — Retention Watch', 'Completed — Paid / Under Warranty', 'Closed'])
           || (
             'proofStatus' in d
             && d.proofStatus == 'Signed'

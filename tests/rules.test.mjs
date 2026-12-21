@@ -1499,6 +1499,62 @@ test("projects: On Hold / Blocked gate and Closeout Signed Proof gate are enforc
   }));
 });
 
+test("projects: Completed — Paid / Under Warranty is allowed and still requires signed closeout proof", async () => {
+  await seedAllSixRoles();
+  const coord = dbFor("coord-uid", "coord@example.test");
+  const pic1 = dbFor("pic1-uid", "pic1@example.test");
+
+  await assertSucceeds(setDoc(doc(coord, `${PROJECTS}/proj-paid`), sampleProject({
+    joNumber: "JO-2026-105",
+    scopeType: "Supply Only",
+    picEmail: "pic1@example.test"
+  })));
+
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Completed — Paid / Under Warranty",
+    proofStatus: "Submitted",
+    proofType: "DR",
+    proofDate: "2026-12-19"
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Completed — Paid / Under Warranty",
+    proofStatus: "Signed",
+    proofType: "DR",
+    proofDate: ""
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Completed — Paid / Under Warranty",
+    proofStatus: "Signed",
+    proofType: "Email",
+    proofDate: "2026-12-19"
+  }));
+  await assertFails(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Completed — Warranty Hold",
+    proofStatus: "Signed",
+    proofType: "DR",
+    proofDate: "2026-12-19"
+  }));
+
+  await assertSucceeds(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Completed — Paid / Under Warranty",
+    percentComplete: 100,
+    proofStatus: "Signed",
+    proofType: "DR",
+    proofDate: "2026-12-19",
+    updatedAt: "2026-12-19T09:30:00.000Z",
+    updatedBy: "pic1@example.test"
+  }));
+  await assertSucceeds(updateDoc(doc(pic1, `${PROJECTS}/proj-paid`), {
+    status: "Closed",
+    percentComplete: 100,
+    proofStatus: "Signed",
+    proofType: "DR",
+    proofDate: "2026-12-19",
+    updatedAt: "2026-12-19T10:00:00.000Z",
+    updatedBy: "pic1@example.test"
+  }));
+});
+
 test("project_costing: strictly admin and finance only; coordinator, eng_manager, pic, viewer, and anon blocked", async () => {
   await seedAllSixRoles();
   const admin = dbFor("md-uid", "les.mallari@gmail.com");

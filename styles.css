@@ -321,7 +321,7 @@ body :is(#ticket-modal, #move-modal, #gate-modal, #diagnostics-modal, #staff-mod
   background: radial-gradient(ellipse at top, rgba(27, 27, 114, 0.06), transparent 55%), transparent;
 }
 
-/* ===== Projects monitoring: always-visible horizontal scrollbar ===== */
+/* ===== Projects monitoring: compact view fits; All Columns scrolls sideways ===== */
 .proj-hscroll {
   overflow-x: auto;
   overflow-y: visible;
@@ -329,6 +329,28 @@ body :is(#ticket-modal, #move-modal, #gate-modal, #diagnostics-modal, #staff-mod
   scrollbar-width: auto;
   scrollbar-color: #1B1B72 #e2e8f0;
   padding-bottom: 2px;
+}
+.proj-hscroll.is-compact {
+  overflow-x: hidden;
+}
+.proj-hscroll.is-compact table {
+  width: 100%;
+  table-layout: fixed;
+}
+.proj-hscroll.is-compact th,
+.proj-hscroll.is-compact td {
+  overflow-wrap: anywhere;
+}
+.proj-hscroll.is-compact .proj-status-pill {
+  white-space: normal;
+  line-height: 1.25;
+  max-width: 100%;
+}
+.proj-hscroll.is-all table {
+  min-width: 1280px;
+}
+.proj-hscroll tbody tr[data-proj-row] {
+  cursor: pointer;
 }
 .proj-hscroll::-webkit-scrollbar { height: 12px; width: 12px; }
 .proj-hscroll::-webkit-scrollbar-track {
