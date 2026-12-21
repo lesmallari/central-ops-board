@@ -18,7 +18,8 @@ import {
   ESCALATE_AFTER_MS, historySummary, mergePatch,
   PROOF_TYPES, formatPeso, poDocId, normalizePoNumber, needsMdReview,
   summarizePurchaseOrders, sampleTicketDrafts, SAMPLE_PO, typeIssues,
-  slaStatus, businessElapsedMs, CREDIT_HOLD_LABEL
+  slaStatus, businessElapsedMs, CREDIT_HOLD_LABEL, TICKET_TYPES, ticketTypeMeta,
+  disallowedFieldKeys, isBillableTicket, COLUMNS, stageName
 } from "../sop.js";
 
 const sales = () => checklistFor("SALES").map((item) => ({ ...item, done: true }));
@@ -299,6 +300,14 @@ test("progress billing and variation orders require a VAT-inclusive amount; othe
     columnId: "INTAKE"
   }));
   assert.equal(step0Amount.ok, false);
+  const materialAmount = validateDraft(null, ticket({
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-1",
+    amount: 50,
+    columnId: "INTAKE"
+  }));
+  assert.equal(materialAmount.ok, false);
+  assert.ok(materialAmount.missing.includes("Amount is not used on this ticket type"));
   assert.equal(formatPeso(180000), "₱180,000");
   assert.match(formatPeso(180000.5), /180,000\.50/);
 });
@@ -314,6 +323,19 @@ test("mobilization closes with a note and billable types still need proof and RF
   assert.ok(refused.missing.includes("Completion note"));
   assert.equal(refused.missing.includes("Signed COCA received"), false);
   assert.equal(canMove({ ...mobilization, completionNote: "Installed and handed over" }, "DONE").ok, true);
+
+  const material = ticket({
+    columnId: "IN_PROGRESS",
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-1"
+  });
+  const materialRefused = canMove(material, "DONE");
+  assert.equal(materialRefused.ok, false);
+  assert.ok(materialRefused.missing.includes("Completion note"));
+  assert.equal(materialRefused.missing.includes("Signed COCA received"), false);
+  assert.equal(materialRefused.missing.includes("RFB submitted to Finance"), false);
+  assert.equal(canMove({ ...material, completionNote: "Supplier PO issued" }, "DONE").ok, true);
+  assert.equal(canMove({ ...material, completionNote: "Materials received" }, "DONE").ok, true);
 
   const supply = ticket({
     columnId: "IN_PROGRESS",
@@ -405,7 +427,11 @@ test("PO summary bills only stage 5 progress billing and keeps variation orders 
     { id: "4", ticketType: "VARIATION_ORDER", poNumber: "PO-1", columnId: "QUEUED", amount: 25, clientApprovalRef: "ok", client: "Tower" },
     { id: "5", ticketType: "VARIATION_ORDER", poNumber: "PO-1", columnId: "QUEUED", amount: 10, priority: "P1", client: "Tower" },
     { id: "6", ticketType: "SUPPLY", poNumber: "PO-1", columnId: "IN_PROGRESS", proofType: "COCA", client: "Tower" },
-    { id: "7", ticketType: "MOBILIZATION", poNumber: "PO-1", columnId: "DONE", completionNote: "done", client: "Tower" }
+    { id: "7", ticketType: "MOBILIZATION", poNumber: "PO-1", columnId: "DONE", completionNote: "done", client: "Tower" },
+    { id: "8", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-1", columnId: "DONE", completionNote: "materials received", client: "Tower" },
+    { id: "9", ticketType: "BUDGET_REQUEST", poNumber: "PO-1", columnId: "DONE", amount: 15000, completionNote: "cash released", client: "Tower" },
+    { id: "10", ticketType: "WARRANTY_BACKJOB", poNumber: "PO-1", columnId: "DONE", completionNote: "backjob closed", client: "Tower" },
+    { id: "11", ticketType: "PERMITS_ACCREDITATION", poNumber: "PO-1", columnId: "DONE", completionNote: "permit issued", client: "Tower" }
   ];
   const [row] = summarizePurchaseOrders(rows, [{ poNumber: "PO-1", client: "Tower contract", contractValue: 500, updatedBy: "sc1@mcps.test" }]);
   assert.equal(row.billed, 140);
@@ -443,7 +469,11 @@ test("PO summary bills only stage 5 progress billing and keeps variation orders 
 test("a PO is complete only when every billable ticket is in stage 5", () => {
   const [openLegacy] = summarizePurchaseOrders([
     { id: "L", poNumber: "PO-3", columnId: "IN_PROGRESS", title: "Old", client: "A" },
-    { id: "M", ticketType: "MOBILIZATION", poNumber: "PO-3", columnId: "DONE", completionNote: "done" }
+    { id: "M", ticketType: "MOBILIZATION", poNumber: "PO-3", columnId: "DONE", completionNote: "done" },
+    { id: "R", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-3", columnId: "DONE", completionNote: "materials received" },
+    { id: "B", ticketType: "BUDGET_REQUEST", poNumber: "PO-3", columnId: "DONE", amount: 9000, completionNote: "liquidated" },
+    { id: "W", ticketType: "WARRANTY_BACKJOB", poNumber: "PO-3", columnId: "DONE", completionNote: "warranty closed" },
+    { id: "P", ticketType: "PERMITS_ACCREDITATION", poNumber: "PO-3", columnId: "DONE", completionNote: "accredited" }
   ], []);
   assert.equal(openLegacy.status, "Open");
   const [doneLegacy] = summarizePurchaseOrders([
@@ -458,13 +488,21 @@ test("a PO is complete only when every billable ticket is in stage 5", () => {
   const [heldOpen] = summarizePurchaseOrders([
     { id: "1", ticketType: "PROGRESS_BILLING", poNumber: "PO-9", columnId: "DONE", amount: 10 },
     { id: "2", ticketType: "MOBILIZATION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
-    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "QUEUED", proofType: "COCA" }
+    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "QUEUED", proofType: "COCA" },
+    { id: "4", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "5", ticketType: "BUDGET_REQUEST", poNumber: "PO-9", columnId: "IN_PROGRESS", amount: 4000 },
+    { id: "6", ticketType: "WARRANTY_BACKJOB", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "7", ticketType: "PERMITS_ACCREDITATION", poNumber: "PO-9", columnId: "IN_PROGRESS" }
   ], []);
   assert.equal(heldOpen.status, "Open");
   const [clear] = summarizePurchaseOrders([
     { id: "1", ticketType: "PROGRESS_BILLING", poNumber: "PO-9", columnId: "DONE", amount: 10 },
     { id: "2", ticketType: "MOBILIZATION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
-    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "DONE", proofType: "COCA" }
+    { id: "3", ticketType: "SUPPLY", poNumber: "PO-9", columnId: "DONE", proofType: "COCA" },
+    { id: "4", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "5", ticketType: "BUDGET_REQUEST", poNumber: "PO-9", columnId: "IN_PROGRESS", amount: 4000 },
+    { id: "6", ticketType: "WARRANTY_BACKJOB", poNumber: "PO-9", columnId: "IN_PROGRESS" },
+    { id: "7", ticketType: "PERMITS_ACCREDITATION", poNumber: "PO-9", columnId: "IN_PROGRESS" }
   ], [{ poNumber: "PO-9", contractValue: 100 }]);
   assert.equal(clear.status, "Complete");
   assert.equal(clear.unbilled, 90);
@@ -478,10 +516,12 @@ test("sample loader covers one PO with several types and each draft is valid", (
   }
   const onPo = drafts.filter((draft) => normalizePoNumber(draft.poNumber) === SAMPLE_PO);
   const types = new Set(onPo.map((draft) => draft.ticketType));
-  for (const id of ["SUPPLY", "MOBILIZATION", "PROGRESS_BILLING", "VARIATION_ORDER", "REPAIR", "PMS_VISIT"]) {
+  for (const id of ["SUPPLY", "MOBILIZATION", "MATERIAL_REQUISITION", "WARRANTY_BACKJOB", "PROGRESS_BILLING", "VARIATION_ORDER", "REPAIR", "PMS_VISIT"]) {
     assert.ok(types.has(id), id);
   }
   assert.equal(drafts.some((draft) => draft.ticketType === "STEP0" && !normalizePoNumber(draft.poNumber)), true);
+  assert.equal(drafts.some((draft) => draft.ticketType === "BUDGET_REQUEST" && !normalizePoNumber(draft.poNumber)), true);
+  assert.equal(drafts.some((draft) => draft.ticketType === "PERMITS_ACCREDITATION" && !normalizePoNumber(draft.poNumber)), true);
   assert.equal(drafts.some((draft) => draft.poNumber === "P1-PENDING"), true);
   assert.equal(poDocId("PO/2026/1"), "PO~2026~1");
   assert.equal(poDocId(SAMPLE_PO), SAMPLE_PO);
@@ -509,6 +549,237 @@ test("pre-award checklists keep only the scope brief", () => {
   assert.equal(queued.ok, true);
   assert.equal(intakeMissing({ ...draft, sourceEmail: "mail", checklist: [] }).includes("Scope Brief / BOQ"), true);
   assert.equal(intakeMissing({ ...draft, sourceEmail: "mail", checklist: [] }).includes("Signed Agreement"), false);
+});
+
+test("stage 5 keeps the DONE id and reads Completed / Billed", () => {
+  const done = COLUMNS.find((col) => col.id === "DONE");
+  assert.equal(done.id, "DONE");
+  assert.equal(done.title, "Completed / Billed");
+  assert.equal(done.full, "Stage 5 — Completed / Billed");
+  assert.equal(done.short, "Done / Billed");
+  assert.equal(stageName("DONE"), "Stage 5 — Completed / Billed");
+  assert.equal(COLUMNS.some((col) => col.title === "Completed & Billed" || col.full === "Stage 5 — Completed & Billed"), false);
+});
+
+test("material requisition matches mobilization type rules and skips the downpayment lock", () => {
+  const meta = ticketTypeMeta("MATERIAL_REQUISITION");
+  assert.equal(meta.label, "Material Requisition");
+  assert.equal(meta.short, "Material Req.");
+  assert.equal(meta.billable, false);
+  assert.equal(meta.poOptional, false);
+  assert.equal(meta.amount, "no");
+  assert.equal(TICKET_TYPES.some((row) => row.id === "MATERIAL_REQUISITION"), true);
+  assert.equal(isBillableTicket({ ticketType: "MATERIAL_REQUISITION" }), false);
+
+  const missingPo = validateDraft(null, ticket({
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "",
+    columnId: "INTAKE"
+  }));
+  assert.equal(missingPo.ok, false);
+  assert.ok(missingPo.missing.includes("SO Number"));
+
+  const created = validateDraft(null, ticket({
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(created.ok, true);
+
+  const withProof = validateDraft(null, ticket({
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withProof.ok, false);
+  assert.ok(withProof.missing.includes("Stage 5 proof type is only for billable tickets"));
+
+  const drop = disallowedFieldKeys({ ticketType: "MATERIAL_REQUISITION", amount: 10, proofType: "COCA" });
+  assert.ok(drop.includes("amount"));
+  assert.ok(drop.includes("proofType"));
+
+  const queued = ticket({ columnId: "QUEUED", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-9" });
+  assert.equal(canMove(queued, "IN_PROGRESS").ok, true);
+  assert.equal(canMove({ ...queued, completionNote: "Materials received" }, "DONE").ok, true);
+  assert.equal(canMove(queued, "DONE").ok, false);
+  assert.ok(canMove(queued, "DONE").missing.includes("Completion note"));
+});
+
+test("budget request needs an amount, allows a blank SO, and closes with a note", () => {
+  const meta = ticketTypeMeta("BUDGET_REQUEST");
+  assert.equal(meta.label, "Budget Request");
+  assert.equal(meta.short, "Budget Req.");
+  assert.equal(meta.billable, false);
+  assert.equal(meta.poOptional, true);
+  assert.equal(meta.amount, "required");
+  assert.equal(meta.quoteRequired, undefined);
+  assert.equal(isBillableTicket({ ticketType: "BUDGET_REQUEST" }), false);
+
+  const missingAmount = validateDraft(null, ticket({
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    columnId: "INTAKE"
+  }));
+  assert.equal(missingAmount.ok, false);
+  assert.ok(missingAmount.missing.includes("Amount (VAT-inclusive, ₱)"));
+
+  const created = validateDraft(null, ticket({
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 15000,
+    columnId: "INTAKE"
+  }));
+  assert.equal(created.ok, true);
+
+  const withSo = validateDraft(null, ticket({
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "PO-1",
+    amount: 8000,
+    columnId: "INTAKE"
+  }));
+  assert.equal(withSo.ok, true);
+
+  const withProof = validateDraft(null, ticket({
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 8000,
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withProof.ok, false);
+  assert.ok(withProof.missing.includes("Stage 5 proof type is only for billable tickets"));
+
+  const withApproval = validateDraft(null, ticket({
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 8000,
+    clientApprovalRef: "not used here",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withApproval.ok, false);
+  assert.ok(withApproval.missing.includes("Client approval reference is only for variation orders"));
+
+  assert.equal(needsMdReview({ ticketType: "BUDGET_REQUEST", amount: 100000 }), true);
+  assert.equal(needsMdReview({ ticketType: "BUDGET_REQUEST", amount: 99999.99 }), false);
+
+  const drop = disallowedFieldKeys({ ticketType: "BUDGET_REQUEST", amount: 10, proofType: "COCA", clientApprovalRef: "x" });
+  assert.equal(drop.includes("amount"), false);
+  assert.ok(drop.includes("proofType"));
+  assert.ok(drop.includes("clientApprovalRef"));
+
+  const open = ticket({
+    columnId: "IN_PROGRESS",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 15000
+  });
+  const refused = canMove(open, "DONE");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.missing.includes("Completion note"));
+  assert.equal(refused.missing.includes("Signed COCA received"), false);
+  assert.equal(refused.missing.includes("RFB submitted to Finance"), false);
+  assert.equal(canMove({ ...open, completionNote: "Cash released" }, "DONE").ok, true);
+  assert.equal(canMove({ ...open, completionNote: "Liquidated, voucher CV-12" }, "DONE").ok, true);
+});
+
+test("warranty backjob needs an SO, forbids amount, and closes with a note", () => {
+  const meta = ticketTypeMeta("WARRANTY_BACKJOB");
+  assert.equal(meta.label, "Warranty / Backjob");
+  assert.equal(meta.short, "Warranty / Backjob");
+  assert.equal(meta.billable, false);
+  assert.equal(meta.poOptional, false);
+  assert.equal(meta.amount, "no");
+  assert.equal(isBillableTicket({ ticketType: "WARRANTY_BACKJOB" }), false);
+
+  const missingPo = validateDraft(null, ticket({
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "",
+    columnId: "INTAKE"
+  }));
+  assert.equal(missingPo.ok, false);
+  assert.ok(missingPo.missing.includes("SO Number"));
+
+  const withAmount = validateDraft(null, ticket({
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-1",
+    amount: 50,
+    columnId: "INTAKE"
+  }));
+  assert.equal(withAmount.ok, false);
+  assert.ok(withAmount.missing.includes("Amount is not used on this ticket type"));
+
+  const created = validateDraft(null, ticket({
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(created.ok, true);
+
+  const withProof = validateDraft(null, ticket({
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-1",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withProof.ok, false);
+
+  const open = ticket({ columnId: "IN_PROGRESS", ticketType: "WARRANTY_BACKJOB", poNumber: "PO-1" });
+  const refused = canMove(open, "DONE");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.missing.includes("Completion note"));
+  assert.equal(refused.missing.includes("Signed COCA received"), false);
+  assert.equal(canMove({ ...open, completionNote: "Backjob closed" }, "DONE").ok, true);
+  assert.equal(canMove({ ...open, columnId: "QUEUED" }, "IN_PROGRESS").ok, true);
+});
+
+test("permits and accreditation allow a blank SO, forbid amount, and close with a note", () => {
+  const meta = ticketTypeMeta("PERMITS_ACCREDITATION");
+  assert.equal(meta.label, "Permits, Bonds & Accreditation");
+  assert.equal(meta.short, "Permits / Accred.");
+  assert.equal(meta.billable, false);
+  assert.equal(meta.poOptional, true);
+  assert.equal(meta.amount, "no");
+  assert.equal(meta.quoteRequired, undefined);
+  assert.equal(isBillableTicket({ ticketType: "PERMITS_ACCREDITATION" }), false);
+
+  const created = validateDraft(null, ticket({
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    columnId: "INTAKE"
+  }));
+  assert.equal(created.ok, true);
+
+  const withSo = validateDraft(null, ticket({
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "PO-1",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withSo.ok, true);
+
+  const withAmount = validateDraft(null, ticket({
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    amount: 50,
+    columnId: "INTAKE"
+  }));
+  assert.equal(withAmount.ok, false);
+  assert.ok(withAmount.missing.includes("Amount is not used on this ticket type"));
+
+  const withProof = validateDraft(null, ticket({
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    proofType: "COCA",
+    columnId: "INTAKE"
+  }));
+  assert.equal(withProof.ok, false);
+
+  const open = ticket({ columnId: "IN_PROGRESS", ticketType: "PERMITS_ACCREDITATION", poNumber: "" });
+  const refused = canMove(open, "DONE");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.missing.includes("Completion note"));
+  assert.equal(refused.missing.includes("RFB submitted to Finance"), false);
+  assert.equal(canMove({ ...open, completionNote: "Accreditation issued" }, "DONE").ok, true);
 });
 
 test("mobilization cannot enter stage 3 without collected downpayment or an MD waiver", () => {

@@ -1278,6 +1278,8 @@ function syncStageSections() {
   const poHelp = $("form-po-help");
   if (!meta) poHelp.textContent = "Existing ticket. Choose a type when you know it. The SO Number can stay blank until then.";
   else if (type === "P1_EMERGENCY") poHelp.textContent = "Optional until the SO arrives. You can enter SO-PENDING. Older tickets may say P1-PENDING.";
+  else if (type === "BUDGET_REQUEST") poHelp.textContent = "Optional. Use an SO Number for job-related cash advances, or leave it blank for general expenses.";
+  else if (type === "PERMITS_ACCREDITATION") poHelp.textContent = "Optional. Attach an SO Number when the permit or bond belongs to a job, or leave it blank for a general accreditation.";
   else if (meta.poOptional) poHelp.textContent = "Optional for pre-award work. Quote No. is required.";
   else poHelp.textContent = "Required. One SO Number can hold several tickets.";
   const amountLabel = document.querySelector("label[for='form-amount']");
@@ -1293,7 +1295,7 @@ function syncStageSections() {
   const p1Vo = type === "VARIATION_ORDER" && priority === "P1";
   $("form-vo-warning").classList.toggle("hidden", !p1Vo);
   $("form-approval-req").classList.toggle("hidden", p1Vo || type !== "VARIATION_ORDER");
-  $("form-md-review").classList.toggle("hidden", !(type === "VARIATION_ORDER" && Number.isFinite(amount) && amount >= 100000));
+  $("form-md-review").classList.toggle("hidden", !needsMdReview({ ticketType: type, amount }));
   const raw = editingBaseline;
   if (stage === "BLOCKED" && raw) {
     const view = { ...raw, blockedAt: raw.blockedAt, columnId: "BLOCKED" };

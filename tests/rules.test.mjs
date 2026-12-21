@@ -46,10 +46,10 @@ function ticket(overrides = {}) {
     amount: 1000,
     ...overrides
   };
-  if (["STEP0", "COSTING_BOQ", "MOBILIZATION", "VARIATION_ORDER"].includes(row.ticketType) && !Object.hasOwn(overrides, "proofType")) {
+  if (["STEP0", "COSTING_BOQ", "MOBILIZATION", "MATERIAL_REQUISITION", "WARRANTY_BACKJOB", "VARIATION_ORDER", "BUDGET_REQUEST", "PERMITS_ACCREDITATION"].includes(row.ticketType) && !Object.hasOwn(overrides, "proofType")) {
     delete row.proofType;
   }
-  if (["STEP0", "COSTING_BOQ", "MOBILIZATION"].includes(row.ticketType) && !Object.hasOwn(overrides, "amount")) {
+  if (["STEP0", "COSTING_BOQ", "MOBILIZATION", "MATERIAL_REQUISITION", "WARRANTY_BACKJOB", "PERMITS_ACCREDITATION"].includes(row.ticketType) && !Object.hasOwn(overrides, "amount")) {
     delete row.amount;
   }
   if (["STEP0", "COSTING_BOQ"].includes(row.ticketType) && !Object.hasOwn(overrides, "quoteNo")) {
@@ -401,6 +401,7 @@ test("progress billing requires an amount, and retention is only allowed on that
     retention: true
   })));
   await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-AMT`), ticket({ id: "BIZ-AMT", ticketType: "MOBILIZATION", poNumber: "PO-1", amount: 10 })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-MR-AMT`), ticket({ id: "BIZ-MR-AMT", ticketType: "MATERIAL_REQUISITION", poNumber: "PO-1", amount: 10 })));
   const supplyBare = ticket({ id: "BIZ-NOAMT" });
   delete supplyBare.amount;
   await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-NOAMT`), supplyBare));
@@ -460,6 +461,230 @@ test("mobilization closes with a note, and billable types cannot reach stage 5 w
     rfbSubmitted: true,
     rfbSubmittedAt: "2026-12-14",
     ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:30:00.000Z")
+  }));
+});
+
+test("material requisition requires an SO, forbids amount and proof, and closes with a note", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const noPo = ticket({
+    id: "BIZ-MR-NOPO",
+    ticketType: "MATERIAL_REQUISITION",
+    columnId: "INTAKE"
+  });
+  delete noPo.poNumber;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-MR-NOPO`), noPo));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-MR-PROOF`), ticket({
+    id: "BIZ-MR-PROOF",
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-MR",
+    proofType: "COCA"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-MR`), ticket({
+    id: "BIZ-MR",
+    ticketType: "MATERIAL_REQUISITION",
+    poNumber: "PO-MR",
+    poDocId: "PO-MR",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    columnId: "IN_PROGRESS",
+    ...touch()
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    columnId: "DONE",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:10:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    columnId: "DONE",
+    completionNote: "",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:11:00.000Z")
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    columnId: "DONE",
+    completionNote: "Supplier PO issued",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:12:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    ticketType: "SUPPLY",
+    amount: 1000,
+    proofType: "COCA",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:13:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    amount: 2500,
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:14:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-MR`), {
+    proofType: "COCA",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:15:00.000Z")
+  }));
+});
+
+test("budget request allows a blank SO, requires an amount, and closes with a note", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const bare = ticket({
+    id: "BIZ-BR-NOAMT",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    columnId: "INTAKE"
+  });
+  delete bare.amount;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BR-NOAMT`), bare));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BR-PROOF`), ticket({
+    id: "BIZ-BR-PROOF",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 15000,
+    proofType: "COCA"
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-BR-REF`), ticket({
+    id: "BIZ-BR-REF",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 15000,
+    clientApprovalRef: "not used here"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-BR`), ticket({
+    id: "BIZ-BR",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "",
+    amount: 15000,
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-BR-SO`), ticket({
+    id: "BIZ-BR-SO",
+    ticketType: "BUDGET_REQUEST",
+    poNumber: "PO-BR",
+    poDocId: "PO-BR",
+    amount: 120000,
+    columnId: "INTAKE"
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-BR`), {
+    columnId: "DONE",
+    ...touch()
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-BR`), {
+    columnId: "DONE",
+    completionNote: "",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:11:00.000Z")
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-BR`), {
+    columnId: "DONE",
+    completionNote: "Cash released",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:12:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-BR`), {
+    ticketType: "SUPPLY",
+    poNumber: "PO-BR",
+    proofType: "COCA",
+    amount: 15000,
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:13:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-BR`), {
+    proofType: "COCA",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:14:00.000Z")
+  }));
+});
+
+test("warranty backjob requires an SO, forbids amount and proof, and closes with a note", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  const noPo = ticket({
+    id: "BIZ-WB-NOPO",
+    ticketType: "WARRANTY_BACKJOB",
+    columnId: "INTAKE"
+  });
+  delete noPo.poNumber;
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WB-NOPO`), noPo));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WB-AMT`), ticket({
+    id: "BIZ-WB-AMT",
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-WB",
+    amount: 10
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-WB-PROOF`), ticket({
+    id: "BIZ-WB-PROOF",
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-WB",
+    proofType: "COCA"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-WB`), ticket({
+    id: "BIZ-WB",
+    ticketType: "WARRANTY_BACKJOB",
+    poNumber: "PO-WB",
+    poDocId: "PO-WB",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-WB`), {
+    columnId: "DONE",
+    ...touch()
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-WB`), {
+    columnId: "DONE",
+    completionNote: "Backjob closed",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:12:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-WB`), {
+    ticketType: "SUPPLY",
+    amount: 1000,
+    proofType: "COCA",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:13:00.000Z")
+  }));
+});
+
+test("permits and accreditation allow a blank SO, forbid amount and proof, and close with a note", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-PA-AMT`), ticket({
+    id: "BIZ-PA-AMT",
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    amount: 10
+  })));
+  await assertFails(setDoc(doc(admin, `${TICKETS}/BIZ-PA-PROOF`), ticket({
+    id: "BIZ-PA-PROOF",
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    proofType: "COCA"
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-PA`), ticket({
+    id: "BIZ-PA",
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "",
+    columnId: "QUEUED",
+    sourceEmail: "Gmail: thread",
+    intakeSatisfied: true
+  })));
+  await assertSucceeds(setDoc(doc(admin, `${TICKETS}/BIZ-PA-SO`), ticket({
+    id: "BIZ-PA-SO",
+    ticketType: "PERMITS_ACCREDITATION",
+    poNumber: "PO-PA",
+    poDocId: "PO-PA",
+    columnId: "INTAKE"
+  })));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-PA`), {
+    columnId: "DONE",
+    ...touch()
+  }));
+  await assertSucceeds(updateDoc(doc(admin, `${TICKETS}/BIZ-PA`), {
+    columnId: "DONE",
+    completionNote: "Accreditation issued",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:12:00.000Z")
+  }));
+  await assertFails(updateDoc(doc(admin, `${TICKETS}/BIZ-PA`), {
+    ticketType: "REPAIR",
+    poNumber: "PO-PA",
+    amount: 1000,
+    proofType: "SIGNED_SERVICE_REPORT",
+    ...touch("les.mallari@gmail.com", "Managing Director", "2026-12-14T08:13:00.000Z")
   }));
 });
 
@@ -748,17 +973,20 @@ test("coordinator can close every non-billable type, and mobilization cannot ski
   };
   const stamp = touch("sc1@mcps.test", "SC1", "2026-12-17T02:00:00.000Z");
 
-  for (const type of ["STEP0", "COSTING_BOQ", "VARIATION_ORDER"]) {
+  for (const type of ["STEP0", "COSTING_BOQ", "VARIATION_ORDER", "MATERIAL_REQUISITION", "WARRANTY_BACKJOB", "BUDGET_REQUEST", "PERMITS_ACCREDITATION"]) {
     const id = `BIZ-${type}`;
+    const optionalPo = type === "STEP0" || type === "COSTING_BOQ" || type === "BUDGET_REQUEST" || type === "PERMITS_ACCREDITATION";
     const row = ticket({
       id,
       ticketType: type,
       columnId: "QUEUED",
       sourceEmail: "Gmail: thread",
       intakeSatisfied: true,
-      poNumber: type === "STEP0" || type === "COSTING_BOQ" ? "" : "SO-CLOSE",
+      poNumber: optionalPo ? "" : "SO-CLOSE",
+      poDocId: optionalPo ? undefined : "SO-CLOSE",
       ...who,
-      ...(type === "VARIATION_ORDER" ? { clientApprovalRef: "Client email", amount: 8000 } : {})
+      ...(type === "VARIATION_ORDER" ? { clientApprovalRef: "Client email", amount: 8000 } : {}),
+      ...(type === "BUDGET_REQUEST" ? { amount: 15000 } : {})
     });
     await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/${id}`), row));
     await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/${id}`), {

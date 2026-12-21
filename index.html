@@ -241,7 +241,7 @@
         </button>
         <button id="kpi-done" type="button" class="text-left bg-surface-900/90 hover:bg-surface-850 border border-slate-800 rounded-2xl p-3 sm:p-3.5 transition flex items-center justify-between group">
           <div>
-            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Completed &amp; Billed</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Completed / Billed</p>
             <p id="stat-done" class="text-xl sm:text-2xl font-extrabold text-emerald-400 mt-0.5 font-mono">0</p>
           </div>
           <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400"><i class="fa-solid fa-circle-check"></i></div>
@@ -528,7 +528,7 @@
             <p id="form-blocked-duration" class="text-[11px] text-red-200"></p>
           </div>
           <div id="billing-section" class="hidden bg-emerald-950/20 p-3.5 rounded-xl border border-emerald-500/30 space-y-2.5">
-            <p class="text-xs font-bold text-emerald-300">Stage 5 — Completed &amp; Billed</p>
+            <p class="text-xs font-bold text-emerald-300">Stage 5 — Completed / Billed</p>
             <p class="text-[11px] text-emerald-100/70">A ticket is not complete until it is billed.</p>
             <label class="flex items-center gap-3 min-h-11 text-sm text-emerald-100">
               <input id="form-coca" type="checkbox" class="w-5 h-5 accent-emerald-500">
@@ -713,7 +713,7 @@
               <p><strong class="text-cyan-300">Stage 2 — Accepted &amp; Queued.</strong> All three intake checks passed: written proof, mandatory inputs, and priority plus owner.</p>
               <p><strong class="text-amber-300">Stage 3 — In Progress.</strong> Work is underway.</p>
               <p><strong class="text-red-300">Stage 4 — Blocked.</strong> Name the blocking party, the reason, and a target unblock date. Blocked time stays visible. After 48 hours the ticket is flagged as escalated to the Managing Director.</p>
-              <p><strong class="text-emerald-300">Stage 5 — Completed &amp; Billed.</strong> Billable tickets (supply, progress billing, PMS, repair, P1 emergency, and older tickets with no type) need Stage 5 proof and an RFB, each with a date. Proof can be signed COCA, a signed delivery receipt, or a signed service report. Pre-award, mobilization, and variation orders are not billed on their own: they close with a completion note. A variation order is invoiced later on a progress-billing ticket.</p>
+              <p><strong class="text-emerald-300">Stage 5 — Completed / Billed.</strong> Billable tickets (supply, progress billing, PMS, repair, P1 emergency, and older tickets with no type) need Stage 5 proof and an RFB, each with a date. Proof can be signed COCA, a signed delivery receipt, or a signed service report. Pre-award, mobilization, material requisition, warranty / backjob, permits and accreditation, budget requests, and variation orders are not billed on their own: they close with a completion note. A variation order is invoiced later on a progress-billing ticket. A budget request carries the requested peso amount and can leave the SO Number blank. Permits, bonds, and accreditation can also leave the SO Number blank.</p>
               <p><strong class="text-sky-300">Several tickets, one SO Number.</strong> Each ticket carries an SO Number. The sales order is Complete only when every billable ticket on it is in Stage 5. Contract value is stored once per SO Number and is VAT-inclusive, as are ticket amounts.</p>
             </div>
             <div class="bg-red-950/30 p-3.5 rounded-xl border border-red-500/30">
