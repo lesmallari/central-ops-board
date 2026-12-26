@@ -372,3 +372,118 @@ body :is(#ticket-modal, #move-modal, #gate-modal, #diagnostics-modal, #staff-mod
   color: #64748b;
   margin-bottom: 6px;
 }
+
+/* ===== SLA / project alert surfaces =====
+   Scoped under view IDs with !important so the light-theme .bg-surface-950
+   white override cannot wipe the red/amber fills. */
+body #tickets-workspace #kanban-view .mcps-sla-breached,
+body #tickets-workspace #list-view .mcps-sla-breached {
+  background-color: #FEF2F2 !important;
+  border-color: #FCA5A5 !important;
+  border-left-width: 4px !important;
+  border-left-style: solid !important;
+  border-left-color: #BE2026 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-due,
+body #tickets-workspace #list-view .mcps-sla-due {
+  background-color: #FFFBEB !important;
+  border-color: #FCD34D !important;
+  border-left-width: 4px !important;
+  border-left-style: solid !important;
+  border-left-color: #D97706 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-breached:hover,
+body #tickets-workspace #list-view .mcps-sla-breached:hover {
+  border-color: #FCA5A5 !important;
+  border-left-color: #BE2026 !important;
+  background-color: #FEF2F2 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-due:hover,
+body #tickets-workspace #list-view .mcps-sla-due:hover {
+  border-color: #FCD34D !important;
+  border-left-color: #D97706 !important;
+  background-color: #FFFBEB !important;
+}
+body #tickets-workspace #list-view tr.mcps-sla-breached,
+body #tickets-workspace #list-view tr.mcps-sla-due {
+  border-left-width: 0 !important;
+}
+body #tickets-workspace #list-view tr.mcps-sla-breached > td:first-child {
+  box-shadow: inset 4px 0 0 #BE2026 !important;
+}
+body #tickets-workspace #list-view tr.mcps-sla-due > td:first-child {
+  box-shadow: inset 4px 0 0 #D97706 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-pill-breached,
+body #tickets-workspace #list-view .mcps-sla-pill-breached {
+  background-color: #BE2026 !important;
+  color: #ffffff !important;
+  border-color: #BE2026 !important;
+  font-weight: 700 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-pill-due,
+body #tickets-workspace #list-view .mcps-sla-pill-due {
+  background-color: #D97706 !important;
+  color: #ffffff !important;
+  border-color: #D97706 !important;
+  font-weight: 700 !important;
+}
+body #tickets-workspace #kanban-view .mcps-sla-pill-breached i,
+body #tickets-workspace #list-view .mcps-sla-pill-breached i,
+body #tickets-workspace #kanban-view .mcps-sla-pill-due i,
+body #tickets-workspace #list-view .mcps-sla-pill-due i {
+  color: #ffffff !important;
+}
+
+body #sla-overdue-banner {
+  background-color: #BE2026 !important;
+  color: #ffffff !important;
+  border-color: #BE2026 !important;
+}
+body #sla-overdue-banner,
+body #sla-overdue-banner .mcps-sla-banner-label,
+body #sla-overdue-banner i {
+  color: #ffffff !important;
+}
+body #sla-overdue-banner #btn-filter-overdue {
+  background-color: #ffffff !important;
+  color: #BE2026 !important;
+  border-color: #ffffff !important;
+}
+
+#projects-view tr.mcps-proj-delayed,
+#projects-view article.mcps-proj-delayed {
+  background-color: #FEF2F2 !important;
+}
+#projects-view tr.mcps-proj-stale,
+#projects-view article.mcps-proj-stale {
+  background-color: #FFFBEB !important;
+}
+#projects-view tr.mcps-proj-delayed > td:first-child,
+#projects-view article.mcps-proj-delayed {
+  border-left: 4px solid #BE2026 !important;
+}
+#projects-view tr.mcps-proj-stale > td:first-child,
+#projects-view article.mcps-proj-stale {
+  border-left: 4px solid #D97706 !important;
+}
+#projects-view tr.mcps-proj-delayed:hover,
+#projects-view article.mcps-proj-delayed:hover {
+  background-color: #FEF2F2 !important;
+}
+#projects-view tr.mcps-proj-stale:hover,
+#projects-view article.mcps-proj-stale:hover {
+  background-color: #FFFBEB !important;
+}
+#projects-view .mcps-proj-pill-delayed {
+  background-color: #BE2026 !important;
+  color: #ffffff !important;
+  border-color: #BE2026 !important;
+  font-weight: 700 !important;
+}
+#projects-view .mcps-proj-pill-stale {
+  background-color: #D97706 !important;
+  color: #ffffff !important;
+  border-color: #D97706 !important;
+  font-weight: 700 !important;
+}

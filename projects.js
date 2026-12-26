@@ -115,6 +115,30 @@ export function isProjectStale(project, nowMs = Date.now()) {
   return days !== null && days > 7;
 }
 
+function projectAlertKind(delayed, stale) {
+  if (delayed) return "delayed";
+  if (stale) return "stale";
+  return "";
+}
+
+function projectAlertRowClass(delayed, stale) {
+  const kind = projectAlertKind(delayed, stale);
+  if (kind === "delayed") return "mcps-proj-delayed";
+  if (kind === "stale") return "mcps-proj-stale";
+  return "";
+}
+
+function projectAlertPillsHtml(delayed, stale, days) {
+  const kind = projectAlertKind(delayed, stale);
+  if (kind === "delayed") {
+    return `<span class="mcps-proj-pill-delayed inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold">Delayed</span>`;
+  }
+  if (kind === "stale") {
+    return `<span class="mcps-proj-pill-stale inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold">${days}d stale</span>`;
+  }
+  return "";
+}
+
 export function daysUntilDate(dateStr, todayIso = todayIsoManila()) {
   const s = String(dateStr || "").trim();
   if (!s) return null;
@@ -831,6 +855,8 @@ export function initProjectsModule(ctx) {
       const pct = Math.max(0, Math.min(100, Number(p.percentComplete) || 0));
       const cost = showCosting ? costingById.get(p.id) : null;
       const actualGpm = cost ? (typeof cost.actualGpmPct === "number" ? cost.actualGpmPct : computeActualGpmPct(cost)) : null;
+      const alertClass = projectAlertRowClass(delayed, stale);
+      const alertPills = projectAlertPillsHtml(delayed, stale, days);
 
       const endHtml = `
         <div class="text-xs font-mono ${delayed ? "text-[#BE2026] font-bold" : "text-slate-700"}">${escapeHtml(p.originalEndDate || "—")}</div>
@@ -843,8 +869,8 @@ export function initProjectsModule(ctx) {
 
       const proofHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${proofPillClass(p.proofStatus)}">${escapeHtml(p.proofStatus || "Pending")}${p.proofType ? ` · ${escapeHtml(p.proofType)}` : ""}</span>`;
 
-      const updatedHtml = stale
-        ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#BE2026] text-white">${days}d stale</span>`
+      const updatedHtml = stale && !delayed
+        ? `<span class="mcps-proj-pill-stale inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold">${days}d stale</span>`
         : `<span class="text-xs font-mono text-slate-600">${p.updatedAt ? escapeHtml(String(p.updatedAt).slice(0, 10)) : "—"}</span>`;
 
       const warrantyHtml = warExp
@@ -857,14 +883,14 @@ export function initProjectsModule(ctx) {
 
       const actionLabel = perms.canEditProgress ? "Update" : (perms.canEditCosting ? "Costing" : (isBudgetViewRole(role) ? "Budget" : "View"));
       const cellPad = compact ? "px-2.5 py-2.5" : "px-3 py-3";
-      const statusHtml = `<span class="proj-status-pill inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(p.status)}">${escapeHtml(p.status)}</span>`;
+      const statusHtml = `<span class="proj-status-pill inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(p.status)}">${escapeHtml(p.status)}</span>${alertPills ? ` ${alertPills}` : ""}`;
 
       if (compact) {
         const budgetCell = compactShowsBudget(role)
           ? `<td class="${cellPad}">${budgetPillHtml(p)}${showCosting ? gpmPill : ""}</td>`
           : "";
         return `
-        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top">
+        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top ${alertClass}">
           <td class="${cellPad} font-mono text-xs font-bold text-[#1B1B72]">${escapeHtml(p.joNumber)}</td>
           <td class="${cellPad}">
             <div class="text-xs font-semibold text-slate-900">${escapeHtml(p.client)}</div>
@@ -885,7 +911,7 @@ export function initProjectsModule(ctx) {
       }
 
       return `
-        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top">
+        <tr data-proj-row="${escapeHtml(p.id)}" class="border-b border-slate-100 hover:bg-slate-50/80 transition align-top ${alertClass}">
           <td class="px-3 py-3 font-mono text-xs font-bold text-[#1B1B72] whitespace-nowrap">
             ${escapeHtml(p.joNumber)}
             ${gpmPill}
@@ -934,16 +960,17 @@ export function initProjectsModule(ctx) {
       const cost = showCosting ? costingById.get(p.id) : null;
       const actualGpm = cost ? (typeof cost.actualGpmPct === "number" ? cost.actualGpmPct : computeActualGpmPct(cost)) : null;
       const actionLabel = perms.canEditProgress ? "Update Progress" : (perms.canEditCosting ? "Costing" : (isBudgetViewRole(role) ? "Budget vs. Actual" : "View Details"));
+      const alertClass = projectAlertRowClass(delayed, stale);
+      const alertPills = projectAlertPillsHtml(delayed, stale, days);
 
       return `
-        <article class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2.5">
+        <article class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2.5 ${alertClass}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="font-mono text-xs font-bold text-[#1B1B72]">${escapeHtml(p.joNumber)}</span>
                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(p.status)}">${escapeHtml(p.status)}</span>
-                ${stale ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#BE2026] text-white">${days}d stale</span>` : ""}
-                ${delayed ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#BE2026]/10 text-[#BE2026]">Delayed</span>` : ""}
+                ${alertPills}
               </div>
               <h3 class="text-sm font-bold text-slate-900 mt-1 break-words">${escapeHtml(p.client)}</h3>
               <p class="text-xs text-slate-500 break-words">${escapeHtml(p.siteLocation || "—")} · ${escapeHtml(p.scopeType || "—")}</p>

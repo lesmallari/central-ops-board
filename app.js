@@ -129,6 +129,8 @@ let currentView = "board";
 let mobileActiveColumn = "ALL";
 let filterBlockersOnly = false;
 let filterSlaOnly = false;
+let filterOverdueOnly = false;
+let lastSlaStates = new Map();
 let showArchived = false;
 let standupFocusMode = false;
 let editingChecklist = [];
@@ -793,7 +795,7 @@ function getFilteredTickets() {
   const coord = $("filter-coord").value;
   const prio = $("filter-priority").value;
   const poFilter = normalizePoNumber($("filter-po")?.value || "");
-  const hasAny = q || dept !== "ALL" || coord !== "ALL" || prio !== "ALL" || poFilter || filterBlockersOnly || filterSlaOnly || standupFocusMode;
+  const hasAny = q || dept !== "ALL" || coord !== "ALL" || prio !== "ALL" || poFilter || filterBlockersOnly || filterSlaOnly || filterOverdueOnly || standupFocusMode;
   $("btn-clear-filters").classList.toggle("hidden", !hasAny);
   syncPoFilterOptions();
   return visibleTickets().filter((t) => showArchived && currentRole === "admin" ? true : t.archived !== true).filter((t) => {
@@ -808,9 +810,80 @@ function getFilteredTickets() {
       const sla = slaStatus(t);
       if (!sla || (sla.state !== "due" && sla.state !== "breached")) return false;
     }
+    if (filterOverdueOnly) {
+      const sla = slaStatus(t);
+      if (!sla || sla.state !== "breached") return false;
+    }
     if (standupFocusMode && t.priority !== "P1" && t.columnId !== "BLOCKED" && !t.isBlocked) return false;
     return true;
   });
+}
+
+function slaAlertRank(ticket) {
+  const sla = slaStatus(ticket);
+  if (sla?.state === "breached") return 0;
+  if (sla?.state === "due") return 1;
+  return 2;
+}
+
+function sortBySlaAlert(list) {
+  return list
+    .map((ticket, index) => ({ ticket, index }))
+    .sort((a, b) => slaAlertRank(a.ticket) - slaAlertRank(b.ticket) || a.index - b.index)
+    .map((row) => row.ticket);
+}
+
+function ticketsMatchingFiltersExceptOverdue() {
+  const previous = filterOverdueOnly;
+  filterOverdueOnly = false;
+  const rows = getFilteredTickets();
+  filterOverdueOnly = previous;
+  $("btn-clear-filters").classList.toggle("hidden", !(
+    $("search-input").value.trim()
+    || $("filter-dept").value !== "ALL"
+    || $("filter-coord").value !== "ALL"
+    || $("filter-priority").value !== "ALL"
+    || normalizePoNumber($("filter-po")?.value || "")
+    || filterBlockersOnly
+    || filterSlaOnly
+    || filterOverdueOnly
+    || standupFocusMode
+  ));
+  return rows;
+}
+
+function visibleBreachedCount() {
+  return ticketsMatchingFiltersExceptOverdue().filter((ticket) => slaStatus(ticket)?.state === "breached").length;
+}
+
+function renderOverdueBanner() {
+  const banner = $("sla-overdue-banner");
+  const countEl = $("sla-overdue-count");
+  const button = $("btn-filter-overdue");
+  if (!banner || !countEl || !button) return;
+  const count = visibleBreachedCount();
+  if (count <= 0) {
+    banner.classList.add("hidden");
+    return;
+  }
+  banner.classList.remove("hidden");
+  countEl.textContent = count === 1 ? "1 Overdue Ticket" : `${count} Overdue Tickets`;
+  button.textContent = filterOverdueOnly ? "Show All" : "Filter Overdue";
+}
+
+function rememberSlaStates() {
+  lastSlaStates = new Map(visibleTickets().map((ticket) => [ticket.id, slaStatus(ticket)?.state || ""]));
+}
+
+function slaStatesNeedRender() {
+  for (const ticket of visibleTickets()) {
+    const next = slaStatus(ticket)?.state || "";
+    const prev = lastSlaStates.has(ticket.id) ? lastSlaStates.get(ticket.id) : next;
+    if (next !== prev && (next === "due" || next === "breached" || prev === "due" || prev === "breached")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function poFilterMatches(ticket, poFilter) {
@@ -943,12 +1016,25 @@ function rev2ChipRow(ticket) {
     ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600">Archived</span>`
     : "";
   const sla = slaStatus(ticket);
-  const slaBadge = `<span data-sla-for="${escapeHtml(ticket.id)}" class="${slaBadgeClass(sla)}">${sla && sla.label ? escapeHtml(sla.label) : ""}</span>`;
+  const slaBadge = `<span data-sla-for="${escapeHtml(ticket.id)}" class="${slaBadgeClass(sla)}">${slaBadgeInner(sla)}</span>`;
   return `<div class="flex flex-wrap items-center gap-1">${poChipHtml(ticket)}${typeChipHtml(ticket)}${testBadge}${archivedBadge}${retention}${review}${voDue}${slaBadge}</div>${amount ? `<div class="mt-1">${amount}</div>` : ""}`;
 }
 
+function slaAlertSurfaceClass(sla) {
+  if (sla?.state === "breached") return "mcps-sla-breached";
+  if (sla?.state === "due") return "mcps-sla-due";
+  if (sla?.state === "paused") return "ring-1 ring-slate-500";
+  return "";
+}
+
+function slaLeftBorderClass(ticket, sla) {
+  if (sla?.state === "breached" || sla?.state === "due") return "border-l-4";
+  const prioBorder = ticket.priority === "P1" ? "border-l-red-500" : ticket.priority === "P2" ? "border-l-amber-400" : "border-l-blue-400";
+  return `border-l-[3px] ${prioBorder}`;
+}
+
 function renderCardHTML(t) {
-  const prioBorder = t.priority === "P1" ? "border-l-red-500" : t.priority === "P2" ? "border-l-amber-400" : "border-l-blue-400";
+  const sla = slaStatus(t);
   const prioBadge = t.priority === "P1"
     ? "bg-red-500/15 text-red-300 border-red-500/35"
     : t.priority === "P2"
@@ -965,7 +1051,7 @@ function renderCardHTML(t) {
   const missing = t.columnId === "RETURNED" && Array.isArray(t.missingItems) ? t.missingItems : [];
   return `
     <article draggable="${allowDrag() ? "true" : "false"}" data-ticket-card="${escapeHtml(t.id)}"
-      class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} border-l-[3px] ${prioBorder} ${(() => { const sla = slaStatus(t); return sla?.state === "breached" ? "ring-1 ring-red-500" : sla?.state === "due" ? "ring-1 ring-amber-400" : sla?.state === "paused" ? "ring-1 ring-slate-500" : ""; })()} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
+      class="bg-surface-950/95 p-3 rounded-xl border ${t.columnId === "BLOCKED" ? "border-red-500/60 bg-red-950/15" : "border-slate-800"} ${slaLeftBorderClass(t, sla)} ${slaAlertSurfaceClass(sla)} shadow-sm hover:border-slate-600 transition-all space-y-2 cursor-grab">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[10px] font-mono text-slate-400">${escapeHtml(t.id)}</span>
         <div class="flex items-center gap-1">
@@ -1001,33 +1087,50 @@ function renderCardHTML(t) {
 
 function slaBadgeClass(sla) {
   if (!sla || !sla.label) return "hidden";
-  const tone = sla.state === "paused"
-    ? "bg-slate-700/80 text-slate-300 border border-slate-500"
-    : sla.state === "breached"
-      ? "bg-red-600 text-white"
-      : "bg-amber-500/25 text-amber-100 border border-amber-400/50";
-  return `px-1.5 py-0.5 rounded-md text-[10px] font-bold ${tone}`;
+  if (sla.state === "paused") {
+    return "px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-700/80 text-slate-300 border border-slate-500";
+  }
+  if (sla.state === "breached") {
+    return "mcps-sla-pill-breached inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold";
+  }
+  if (sla.state === "due") {
+    return "mcps-sla-pill-due inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold";
+  }
+  return "hidden";
 }
 
-function slaRingTokens(state) {
-  if (state === "breached") return ["ring-1", "ring-red-500"];
-  if (state === "due") return ["ring-1", "ring-amber-400"];
-  if (state === "paused") return ["ring-1", "ring-slate-500"];
-  return [];
+function slaBadgeInner(sla) {
+  if (!sla || !sla.label) return "";
+  const icon = sla.state === "breached"
+    ? `<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>`
+    : sla.state === "due"
+      ? `<i class="fa-solid fa-clock" aria-hidden="true"></i>`
+      : "";
+  return `${icon}${icon ? " " : ""}${escapeHtml(sla.label)}`;
+}
+
+function applySlaSurfaceClasses(el, sla) {
+  if (!el) return;
+  el.classList.remove("mcps-sla-breached", "mcps-sla-due", "ring-1", "ring-red-500", "ring-amber-400", "ring-slate-500");
+  const alertClass = slaAlertSurfaceClass(sla);
+  if (alertClass) el.classList.add(...alertClass.split(" "));
 }
 
 function refreshSlaBadges() {
-  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  if (slaStatesNeedRender()) {
+    renderApp();
+    return;
+  }
+  const byId = new Map(visibleTickets().map((ticket) => [ticket.id, ticket]));
   document.querySelectorAll("[data-sla-for]").forEach((badge) => {
     const ticket = byId.get(badge.dataset.slaFor);
     const sla = ticket ? slaStatus(ticket) : null;
-    badge.textContent = sla && sla.label ? sla.label : "";
+    badge.innerHTML = slaBadgeInner(sla);
     badge.className = slaBadgeClass(sla);
-    const card = badge.closest("[data-ticket-card]");
-    if (!card) return;
-    card.classList.remove("ring-1", "ring-red-500", "ring-amber-400", "ring-slate-500");
-    for (const token of slaRingTokens(sla && sla.state)) card.classList.add(token);
+    applySlaSurfaceClasses(badge.closest("[data-ticket-card], [data-ticket-row], [data-ticket-list-card]"), sla);
   });
+  renderOverdueBanner();
+  rememberSlaStates();
 }
 
 function columnScrollers() {
@@ -1065,7 +1168,7 @@ function renderBoard(filtered) {
   const write = canWriteRole();
   const columns = [];
   COLUMNS.forEach((col) => {
-    const colTickets = filtered.filter((t) => t.columnId === col.id);
+    const colTickets = sortBySlaAlert(filtered.filter((t) => t.columnId === col.id));
     const narrow = window.innerWidth < 1400;
     const hiddenOnMobile = narrow && mobileActiveColumn !== "ALL" && mobileActiveColumn !== col.id;
     const colEl = document.createElement("div");
@@ -1106,7 +1209,8 @@ function renderBoard(filtered) {
 function listCardHTML(t) {
   const write = canWriteRole();
   const blockedNote = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
-  return `<article class="bg-surface-950 border border-slate-800 rounded-2xl p-3 space-y-2">
+  const sla = slaStatus(t);
+  return `<article data-ticket-list-card="${escapeHtml(t.id)}" class="bg-surface-950 border border-slate-800 ${slaLeftBorderClass(t, sla)} ${slaAlertSurfaceClass(sla)} rounded-2xl p-3 space-y-2">
     <div class="flex items-center justify-between gap-2">
       <span class="font-mono text-[11px] text-slate-400">${escapeHtml(t.id)}</span>
       <span class="text-[11px] font-bold text-slate-200">${escapeHtml(t.priority || "—")} · ${escapeHtml(t.coordinator || "—")}</span>
@@ -1127,13 +1231,14 @@ function renderListView(filtered) {
   const tbody = $("list-tbody");
   const cards = $("list-cards");
   const write = canWriteRole();
-  if (!filtered.length) {
+  const rows = sortBySlaAlert(filtered);
+  if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="6" class="py-12 text-center text-slate-500">No matching requests found.</td></tr>`;
     if (cards) cards.innerHTML = `<p class="py-12 text-center text-slate-500">No matching requests found.</p>`;
     return;
   }
-  if (cards) cards.innerHTML = filtered.map(listCardHTML).join("");
-  tbody.innerHTML = filtered.map((t) => {
+  if (cards) cards.innerHTML = rows.map(listCardHTML).join("");
+  tbody.innerHTML = rows.map((t) => {
     const prioBadge = t.priority === "P1"
       ? "bg-red-500/15 text-red-300 border-red-500/35"
       : t.priority === "P2"
@@ -1142,8 +1247,9 @@ function renderListView(filtered) {
     const srcStyle = DEPT_STYLES[t.sourceDept] || "bg-slate-800 text-slate-300 border-slate-700";
     const tgtStyle = DEPT_STYLES[t.targetDept] || "bg-slate-800 text-slate-300 border-slate-700";
     const blockedNote = t.columnId === "BLOCKED" ? formatBlocked(t) : "";
+    const sla = slaStatus(t);
     return `
-      <tr class="hover:bg-surface-850/70">
+      <tr data-ticket-row="${escapeHtml(t.id)}" class="hover:bg-surface-850/70 ${slaAlertSurfaceClass(sla)}">
         <td class="py-3 px-4 whitespace-nowrap">
           <div class="flex items-center gap-2">
             <span class="font-mono text-slate-400 text-[11px]">${escapeHtml(t.id)}</span>
@@ -1180,6 +1286,7 @@ function renderApp() {
   const saved = captureScroll();
   renderStats();
   const filtered = getFilteredTickets();
+  renderOverdueBanner();
   renderMobileColumnTabs(filtered);
   if (currentView === "board") {
     $("kanban-view").classList.remove("hidden");
@@ -1192,6 +1299,7 @@ function renderApp() {
   }
   restoreScroll(saved);
   requestAnimationFrame(() => restoreScroll(saved));
+  rememberSlaStates();
 }
 
 function showGateModal(ticket, target, gate) {
@@ -1783,6 +1891,7 @@ function resetFilters() {
   $("filter-priority").value = "ALL";
   filterBlockersOnly = false;
   filterSlaOnly = false;
+  filterOverdueOnly = false;
   standupFocusMode = false;
   const slaButton = $("btn-filter-sla");
   if (slaButton) slaButton.className = "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-amber-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
@@ -2148,6 +2257,10 @@ function bindEvents() {
     $("btn-filter-sla").className = filterSlaOnly
       ? "col-span-2 sm:col-span-1 min-h-11 px-3 bg-amber-500 text-slate-950 rounded-xl text-xs font-bold whitespace-nowrap flex items-center justify-center gap-1.5 transition"
       : "col-span-2 sm:col-span-1 min-h-11 px-3 bg-surface-950 border border-slate-800 text-slate-300 hover:border-amber-500/50 rounded-xl text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 transition";
+    renderApp();
+  });
+  $("btn-filter-overdue")?.addEventListener("click", () => {
+    filterOverdueOnly = !filterOverdueOnly;
     renderApp();
   });
   $("btn-toggle-kpis").addEventListener("click", () => {
