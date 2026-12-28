@@ -11,6 +11,7 @@ import { firebaseConfig, configStatus } from "./firebase-config.js";
 import {
   APP_ID, COLUMNS, COORDINATORS, DEPARTMENTS, MUTABLE_KEYS,
   mergeChecklist, intakeMissing, canMove, validateDraft, stagePatch, returnedItems,
+  checklistExemptType,
   migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber, formatBizId,
   historySummary, stageName, mergePatch,
   TICKET_TYPES, PROOF_TYPES, PROOF_LABELS, ticketTypeMeta, proofLabel, normalizePoNumber,
@@ -1532,12 +1533,19 @@ function refreshFormHint() {
 }
 
 function renderFormChecklist() {
+  const exempt = checklistExemptType($("form-ticket-type").value);
+  const title = $("form-checklist-title");
+  const hint = $("form-checklist-hint");
+  const optional = $("form-checklist-optional");
+  if (title) title.textContent = exempt ? "Department checklist" : "Mandatory inputs for this department";
+  if (hint) hint.textContent = exempt ? "Optional for this ticket type" : "All ticked before leaving Intake";
+  if (optional) optional.classList.toggle("hidden", !exempt);
   $("form-checklist-items").innerHTML = editingChecklist.map((item, idx) => `
     <label class="flex items-center gap-3 min-h-11 p-2 rounded-lg bg-surface-900 border border-slate-800 cursor-pointer">
       <input type="checkbox" data-check-idx="${idx}" ${item.done ? "checked" : ""} class="w-5 h-5 accent-brand-500 shrink-0">
       <span class="text-[11px] ${item.done ? "text-slate-400 line-through" : "text-slate-200"}">${escapeHtml(item.label)}${item.legacy ? ` <span class="text-slate-500">(kept from earlier checklist)</span>` : ""}</span>
     </label>
-  `).join("") || `<p class="text-[11px] text-slate-500">Choose Sales, Tech, Finance, or Admin to see that department's mandatory inputs.</p>`;
+  `).join("") || `<p class="text-[11px] text-slate-500">Choose Sales, Tech, Finance, or Admin to see that department's ${exempt ? "checklist" : "mandatory inputs"}.</p>`;
 }
 
 function renderHistory(ticket) {

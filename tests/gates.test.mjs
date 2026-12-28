@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { configStatus, firebaseConfig } from "../firebase-config.js";
 import {
   checklistFor, mergeChecklist, intakeMissing, canMove, validateDraft,
+  checklistExemptType, CHECKLIST_EXEMPT_TYPES,
   migrationPatch, displayTicket, isEscalated, formatBlocked, maxBizNumber,
   ESCALATE_AFTER_MS, historySummary, mergePatch,
   PROOF_TYPES, formatPeso, poDocId, normalizePoNumber, needsMdReview,
@@ -89,6 +90,75 @@ test("completed intake can leave for accepted and queued", () => {
   const gate = canMove(ticket(), "QUEUED");
   assert.equal(gate.ok, true);
   assert.deepEqual(gate.missing, []);
+});
+
+test("checklist-exempt support types can leave intake with unticked department items", () => {
+  assert.deepEqual(CHECKLIST_EXEMPT_TYPES, [
+    "MATERIAL_REQUISITION",
+    "BUDGET_REQUEST",
+    "WARRANTY_BACKJOB",
+    "PERMITS_ACCREDITATION"
+  ]);
+  const cases = [
+    { ticketType: "MATERIAL_REQUISITION", sourceDept: "TECH", poNumber: "PO-9" },
+    { ticketType: "BUDGET_REQUEST", sourceDept: "ADMIN", poNumber: "", amount: 1500 },
+    { ticketType: "WARRANTY_BACKJOB", sourceDept: "TECH", poNumber: "PO-9" },
+    { ticketType: "PERMITS_ACCREDITATION", sourceDept: "ADMIN", poNumber: "" }
+  ];
+  for (const row of cases) {
+    assert.equal(checklistExemptType(row.ticketType), true, row.ticketType);
+    const open = ticket({
+      ...row,
+      coordinator: "TC",
+      checklist: checklistFor(row.sourceDept, row.ticketType)
+    });
+    const missing = intakeMissing(open);
+    assert.equal(missing.includes("Spec Check Sheet"), false, row.ticketType);
+    assert.equal(missing.includes("COCA Verification"), false, row.ticketType);
+    assert.equal(missing.includes("Engineer Schedule"), false, row.ticketType);
+    assert.equal(missing.includes("Field Material Req."), false, row.ticketType);
+    assert.equal(missing.includes("Change Order Flag (BOQ/spec variation)"), false, row.ticketType);
+    assert.equal(missing.includes("Site Access Permits"), false, row.ticketType);
+    assert.deepEqual(missing, [], row.ticketType);
+    const gate = canMove(open, "QUEUED");
+    assert.equal(gate.ok, true, row.ticketType);
+    assert.deepEqual(gate.missing, [], row.ticketType);
+  }
+});
+
+test("mobilization still needs the tech checklist before leaving intake", () => {
+  assert.equal(checklistExemptType("MOBILIZATION"), false);
+  const open = ticket({
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-9",
+    sourceDept: "TECH",
+    coordinator: "TC",
+    checklist: checklistFor("TECH")
+  });
+  const gate = canMove(open, "QUEUED");
+  assert.equal(gate.ok, false);
+  assert.ok(gate.missing.includes("Spec Check Sheet"));
+  assert.ok(gate.missing.includes("COCA Verification"));
+  assert.ok(gate.missing.includes("Engineer Schedule"));
+  assert.ok(gate.missing.includes("Field Material Req."));
+  assert.ok(gate.missing.includes("Change Order Flag (BOQ/spec variation)"));
+});
+
+test("a sales-department ticket still needs its intake checklist", () => {
+  const incomplete = ticket({
+    ticketType: "SUPPLY",
+    poNumber: "PO-9",
+    proofType: "COCA",
+    amount: 1000,
+    sourceDept: "SALES",
+    checklist: checklistFor("SALES")
+  });
+  const missing = intakeMissing(incomplete);
+  assert.ok(missing.includes("Signed Agreement"));
+  assert.ok(missing.includes("Capacity Check Ref. (TC-confirmed timeline)"));
+  const gate = canMove(incomplete, "QUEUED");
+  assert.equal(gate.ok, false);
+  assert.ok(gate.missing.includes("Signed Agreement"));
 });
 
 test("P1 emergency lane can leave intake without the checklist when a named approver is set", () => {
