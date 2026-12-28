@@ -168,7 +168,10 @@ service cloud.firestore {
         && request.resource.data.sourceEmail.size() > 0
         && request.resource.data.priority in ['P1', 'P2', 'P3']
         && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
-        && request.resource.data.intakeSatisfied == true;
+        && (
+          checklistExemptType()
+          || request.resource.data.intakeSatisfied == true
+        );
     }
 
     function intakeGateOnCreate() {
@@ -178,7 +181,15 @@ service cloud.firestore {
     function intakeGateOnUpdate() {
       return !(intakeOrigin(resource.data.columnId) && working(request.resource.data.columnId))
         || emergencyOk()
-        || intakeFieldsPresent();
+        || intakeFieldsPresent()
+        || (
+          !hasTicketType()
+          && storedChecklistExemptType()
+          && request.resource.data.sourceEmail is string
+          && request.resource.data.sourceEmail.size() > 0
+          && request.resource.data.priority in ['P1', 'P2', 'P3']
+          && request.resource.data.coordinator in ['SC1', 'SC2', 'SC3', 'TC']
+        );
     }
 
     function hasBlockerFields() {
@@ -224,6 +235,23 @@ service cloud.firestore {
 
     function hasTicketType() {
       return 'ticketType' in request.resource.data;
+    }
+
+    // Internal support types. Keep in sync with CHECKLIST_EXEMPT_TYPES in sop.js.
+    // Do not reuse nonBillableType(): that list also includes MOBILIZATION,
+    // STEP0, COSTING_BOQ, and VARIATION_ORDER, which still need the checklist.
+    function checklistExemptType() {
+      return hasTicketType()
+        && request.resource.data.ticketType in [
+          'MATERIAL_REQUISITION', 'BUDGET_REQUEST', 'WARRANTY_BACKJOB', 'PERMITS_ACCREDITATION'
+        ];
+    }
+
+    function storedChecklistExemptType() {
+      return 'ticketType' in resource.data
+        && resource.data.ticketType in [
+          'MATERIAL_REQUISITION', 'BUDGET_REQUEST', 'WARRANTY_BACKJOB', 'PERMITS_ACCREDITATION'
+        ];
     }
 
     function knownTicketType() {

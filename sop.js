@@ -71,6 +71,8 @@ export const P1_PO_PLACEHOLDER = "P1-PENDING";
 export const SO_PENDING = "SO-PENDING";
 export const PRE_AWARD_TYPES = ["STEP0", "COSTING_BOQ"];
 export const PRE_AWARD_CHECKLIST = ["Scope Brief / BOQ"];
+/** Internal support types. The department intake checklist is optional and does not block leaving Intake. */
+export const CHECKLIST_EXEMPT_TYPES = ["MATERIAL_REQUISITION", "BUDGET_REQUEST", "WARRANTY_BACKJOB", "PERMITS_ACCREDITATION"];
 export const CREDIT_HOLD_LABEL = "Credit Hold Flag (overdue clients)";
 export const BILLED_AMOUNT_TYPES = ["DOWNPAYMENT", "PROGRESS_BILLING", "SUPPLY", "PMS_VISIT", "REPAIR", "P1_EMERGENCY"];
 export const MD_REVIEW_AMOUNT = 100000;
@@ -130,6 +132,11 @@ export function isPreAward(ticketOrType) {
   return PRE_AWARD_TYPES.includes(type);
 }
 
+export function checklistExemptType(ticketOrType) {
+  const type = typeof ticketOrType === "string" ? ticketOrType : ticketOrType?.ticketType;
+  return CHECKLIST_EXEMPT_TYPES.includes(type);
+}
+
 export function checklistFor(dept, ticketType) {
   const labels = isPreAward(ticketType) ? PRE_AWARD_CHECKLIST : (MANDATORY_INPUTS[dept] || []);
   return labels.map((label) => ({ label, done: false }));
@@ -169,7 +176,7 @@ export function intakeMissing(ticket) {
   const required = isPreAward(ticket) ? PRE_AWARD_CHECKLIST : MANDATORY_INPUTS[ticket.sourceDept];
   if (!required) {
     missing.push("Originating department must be Sales, Tech, Finance, or Admin");
-  } else {
+  } else if (!checklistExemptType(ticket)) {
     const checklist = Array.isArray(ticket.checklist) ? ticket.checklist : [];
     for (const label of required) {
       const item = checklist.find((row) => row && row.label === label);
@@ -446,7 +453,8 @@ function unique(list) {
 /**
  * Whether a ticket may move to targetStage.
  * Returned is always allowed. Leaving Intake/Returned for real work is not,
- * unless the intake checklist passes or a named P1 approver is set.
+ * unless the intake checklist passes, the ticket type is checklist-exempt,
+ * or a named P1 approver is set.
  */
 export function canMove(ticket, target, context = {}) {
   if (!ticket) return { ok: false, missing: ["Ticket not found"], hint: "This ticket is no longer on the board." };

@@ -291,6 +291,116 @@ test("stage gates are enforced by the rules", async () => {
   }));
 });
 
+test("coordinator can leave intake for checklist-exempt types with items unticked", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const who = {
+    createdByEmail: "sc1@mcps.test",
+    createdByName: "SC1",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1"
+  };
+  const untickedTech = [
+    { label: "Spec Check Sheet", done: false },
+    { label: "COCA Verification", done: false },
+    { label: "Engineer Schedule", done: false },
+    { label: "Field Material Req.", done: false },
+    { label: "Change Order Flag (BOQ/spec variation)", done: false }
+  ];
+  const cases = [
+    { id: "BIZ-MR-EX", ticketType: "MATERIAL_REQUISITION", sourceDept: "TECH", poNumber: "PO-MR-EX", poDocId: "PO-MR-EX" },
+    { id: "BIZ-BR-EX", ticketType: "BUDGET_REQUEST", sourceDept: "ADMIN", poNumber: "", amount: 1500 },
+    { id: "BIZ-WB-EX", ticketType: "WARRANTY_BACKJOB", sourceDept: "TECH", poNumber: "PO-WB-EX", poDocId: "PO-WB-EX" },
+    { id: "BIZ-PA-EX", ticketType: "PERMITS_ACCREDITATION", sourceDept: "ADMIN", poNumber: "" }
+  ];
+  for (const row of cases) {
+    await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/${row.id}`), ticket({
+      ...row,
+      ...who,
+      coordinator: "TC",
+      sourceEmail: "Gmail: thread",
+      checklist: untickedTech,
+      intakeSatisfied: false,
+      columnId: "INTAKE"
+    })));
+    await assertSucceeds(updateDoc(doc(coordinator, `${TICKETS}/${row.id}`), {
+      columnId: "QUEUED",
+      intakeSatisfied: false,
+      updatedByEmail: "sc1@mcps.test",
+      updatedByName: "SC1",
+      updatedAt: "2026-12-14T09:00:00.000Z"
+    }));
+  }
+});
+
+test("mobilization and sales tickets still cannot leave intake with the checklist incomplete", async () => {
+  await claimAdmin();
+  const admin = dbFor("md-uid", "les.mallari@gmail.com");
+  await assertSucceeds(setDoc(doc(admin, `${ALLOW}/sc1@mcps.test`), {
+    email: "sc1@mcps.test",
+    role: "coordinator",
+    displayName: "SC1"
+  }));
+  const coordinator = dbFor("sc1-uid", "sc1@mcps.test");
+  const who = {
+    createdByEmail: "sc1@mcps.test",
+    createdByName: "SC1",
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1"
+  };
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-GATE`), ticket({
+    id: "BIZ-MOB-GATE",
+    ticketType: "MOBILIZATION",
+    poNumber: "PO-MOB-GATE",
+    poDocId: "PO-MOB-GATE",
+    sourceDept: "TECH",
+    coordinator: "TC",
+    sourceEmail: "Gmail: thread",
+    checklist: [
+      { label: "Spec Check Sheet", done: false },
+      { label: "COCA Verification", done: false }
+    ],
+    intakeSatisfied: false,
+    columnId: "INTAKE",
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-MOB-GATE`), {
+    columnId: "QUEUED",
+    intakeSatisfied: false,
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-14T09:10:00.000Z"
+  }));
+
+  await assertSucceeds(setDoc(doc(coordinator, `${TICKETS}/BIZ-SALES-GATE`), ticket({
+    id: "BIZ-SALES-GATE",
+    ticketType: "SUPPLY",
+    poNumber: "PO-SALES-GATE",
+    poDocId: "PO-SALES-GATE",
+    sourceDept: "SALES",
+    coordinator: "SC1",
+    sourceEmail: "Gmail: thread",
+    checklist: [{ label: "Signed Agreement", done: false }],
+    intakeSatisfied: false,
+    columnId: "INTAKE",
+    ...who
+  })));
+  await assertFails(updateDoc(doc(coordinator, `${TICKETS}/BIZ-SALES-GATE`), {
+    columnId: "QUEUED",
+    intakeSatisfied: false,
+    updatedByEmail: "sc1@mcps.test",
+    updatedByName: "SC1",
+    updatedAt: "2026-12-14T09:20:00.000Z"
+  }));
+});
+
 test("old backlog and completed tickets migrate without being deleted", async () => {
   await claimAdmin();
   await testEnv.withSecurityRulesDisabled(async (context) => {
